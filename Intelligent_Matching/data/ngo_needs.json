@@ -1,0 +1,27 @@
+
+[
+  {
+    "ngo_id": "N001",
+    "ngo_name": "Hope Shelter",
+    "item": "Blankets",
+    "required_quantity": 35,
+    "location": "Vaniyambadi",
+    "urgency": "high"
+  },
+  {
+    "ngo_id": "N002",
+    "ngo_name": "Care Foundation",
+    "item": "Jackets",
+    "required_quantity": 20,
+    "location": "Ambur",
+    "urgency": "medium"
+  },
+  {
+    "ngo_id": "N003",
+    "ngo_name": "Helping Hands",
+    "item": "Sweaters",
+    "required_quantity": 25,
+    "location": "Tirupattur",
+    "urgency": "high"
+  }
+]

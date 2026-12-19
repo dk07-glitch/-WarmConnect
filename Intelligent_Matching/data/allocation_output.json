@@ -1,0 +1,29 @@
+[
+    {
+        "ngo_name": "Hope Shelter",
+        "donation_id": "D001",
+        "item": "Blankets",
+        "quantity": 35,
+        "priority": "Critical",
+        "priority_score": 80,
+        "status": "Allocated"
+    },
+    {
+        "ngo_name": "Helping Hands",
+        "donation_id": "D003",
+        "item": "Sweaters",
+        "quantity": 25,
+        "priority": "High",
+        "priority_score": 70,
+        "status": "Allocated"
+    },
+    {
+        "ngo_name": "Care Foundation",
+        "donation_id": "D002",
+        "item": "Jackets",
+        "quantity": 20,
+        "priority": "Medium",
+        "priority_score": 50,
+        "status": "Allocated"
+    }
+]

@@ -1,0 +1,27 @@
+
+[
+  {
+    "donation_id": "D001",
+    "donor_name": "Arun",
+    "item": "Blankets",
+    "quantity": 50,
+    "location": "Vaniyambadi",
+    "status": "available"
+  },
+  {
+    "donation_id": "D002",
+    "donor_name": "Priya",
+    "item": "Jackets",
+    "quantity": 30,
+    "location": "Ambur",
+    "status": "available"
+  },
+  {
+    "donation_id": "D003",
+    "donor_name": "Kumar",
+    "item": "Sweaters",
+    "quantity": 40,
+    "location": "Tirupattur",
+    "status": "available"
+  }
+]
