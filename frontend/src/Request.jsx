@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { addRequest, ITEMS } from "./storage.js";
 
 const initialForm = {
@@ -19,6 +19,7 @@ export default function Request({ navigate }) {
   const [form, setForm] = useState({ ...initialForm });
   const [success, setSuccess] = useState(null);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const shortage = Math.max(
     0,
@@ -37,8 +38,9 @@ export default function Request({ navigate }) {
     setSuccess(null);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (submitting) return;
     setError("");
     setSuccess(null);
 
@@ -75,8 +77,9 @@ export default function Request({ navigate }) {
       return;
     }
 
+    setSubmitting(true);
     try {
-      const request = addRequest({
+      const request = await addRequest({
         ...form,
         organization: form.organization.trim(),
         city: form.city.trim(),
@@ -92,7 +95,9 @@ export default function Request({ navigate }) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       console.error(err);
-      setError("Unable to save request. Please try again.");
+      setError(err.message || "Unable to save. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -281,9 +286,10 @@ export default function Request({ navigate }) {
 
             <button
               type="submit"
+              disabled={submitting}
               className="btn btn-primary submit-button"
             >
-              Submit Request →
+              {submitting ? "Saving…" : "Submit Request →"}
             </button>
           </form>
         </div>
@@ -331,3 +337,4 @@ export default function Request({ navigate }) {
     </section>
   );
 }
+

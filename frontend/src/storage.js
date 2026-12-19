@@ -1,3 +1,18 @@
+import { api, cloudMode } from "./api.js";
+
+export { cloudMode };
+let cloudDonations = [];
+let cloudRequests = [];
+
+export async function loadCloudData() {
+  if (!cloudMode) return;
+  const data = await api("/dashboard");
+  if (!Array.isArray(data.donations) || !Array.isArray(data.requests)) {
+    throw new Error("Invalid cloud dashboard response");
+  }
+  cloudDonations = data.donations;
+  cloudRequests = data.requests;
+}
 
 const DONATION_KEY = "warmconnect_donations";
 const REQUEST_KEY = "warmconnect_requests";
@@ -33,14 +48,19 @@ function saveData(key, data) {
 }
 
 export function getDonations() {
-  return readData(DONATION_KEY);
+  return cloudMode ? cloudDonations : readData(DONATION_KEY);
 }
 
 export function getRequests() {
-  return readData(REQUEST_KEY);
+  return cloudMode ? cloudRequests : readData(REQUEST_KEY);
 }
 
-export function addDonation(donation) {
+export async function addDonation(donation) {
+  if (cloudMode) {
+    const record = await api("/donations", "POST", donation);
+    cloudDonations = [record, ...cloudDonations];
+    return record;
+  }
   const record = {
     ...donation,
     quantity: Number(donation.quantity),
@@ -56,7 +76,12 @@ export function addDonation(donation) {
   return record;
 }
 
-export function addRequest(request) {
+export async function addRequest(request) {
+  if (cloudMode) {
+    const record = await api("/requests", "POST", request);
+    cloudRequests = [record, ...cloudRequests];
+    return record;
+  }
   const requiredQuantity = Number(request.requiredQuantity);
   const availableStock = Number(request.availableStock);
 
@@ -110,3 +135,4 @@ export function getDashboardStats() {
     ).size,
   };
 }
+

@@ -1,10 +1,10 @@
 
-import React, { useState } from "react";
+import { useEffect, useState } from "react";
 import Donate from "./Donate.jsx";
 import Request from "./Request.jsx";
 import Dashboard from "./Dashboard.jsx";
 import Matching from "./Matching.jsx";
-import { getDashboardStats } from "./storage.js";
+import { cloudMode, getDashboardStats, loadCloudData } from "./storage.js";
 import "./App.css";
 
 function Home({ navigate }) {
@@ -202,6 +202,23 @@ function Home({ navigate }) {
 export default function App() {
   const [page, setPage] = useState("home");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState(cloudMode ? "loading" : "ready");
+  const [cloudError, setCloudError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!cloudMode) return;
+    let active = true;
+    loadCloudData().then(() => {
+      if (active) setCloudStatus("ready");
+    }).catch((error) => {
+      if (active) {
+        setCloudError(error.message);
+        setCloudStatus("error");
+      }
+    });
+    return () => { active = false; };
+  }, [retry]);
 
   function navigate(nextPage) {
     setPage(nextPage);
@@ -267,6 +284,22 @@ export default function App() {
       </header>
 
       <main className="main-content">
+        {cloudMode && (
+          <section className="section" style={{ paddingTop: "16px", paddingBottom: "16px" }}>
+            <span className="small-tag">Private AWS demo · fictional data only</span>
+            {cloudStatus === "loading" && <p role="status">Connecting to AWS…</p>}
+            {cloudStatus === "error" && (
+              <div className="alert alert-error" role="alert">
+                <p>Cloud connection failed: {cloudError}</p>
+                <button className="btn btn-primary" onClick={() => {
+                  setCloudStatus("loading");
+                  setRetry((n) => n + 1);
+                }}>Retry</button>
+              </div>
+            )}
+          </section>
+        )}
+        {cloudStatus === "ready" && <>
         {page === "home" && (
           <Home navigate={navigate} />
         )}
@@ -286,6 +319,7 @@ export default function App() {
         {page === "dashboard" && (
           <Dashboard navigate={navigate} />
         )}
+        </>}
       </main>
 
       <footer className="footer">
@@ -308,3 +342,4 @@ export default function App() {
     </div>
   );
 }
+

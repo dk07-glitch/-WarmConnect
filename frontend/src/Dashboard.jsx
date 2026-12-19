@@ -1,6 +1,6 @@
 
-import React from "react";
 import {
+  cloudMode,
   getDonations,
   getRequests,
   getDashboardStats,
@@ -83,7 +83,7 @@ export default function Dashboard({ navigate }) {
         </p>
 
         <span className="small-tag">
-          Local prototype data
+          {cloudMode ? "AWS DynamoDB (private demo)" : "Local prototype data"}
         </span>
       </div>
 
@@ -292,3 +292,4 @@ export default function Dashboard({ navigate }) {
     </section>
   );
 }
+

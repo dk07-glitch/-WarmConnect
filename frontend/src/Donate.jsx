@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { addDonation, ITEMS } from "./storage.js";
 
 const initialForm = {
@@ -17,6 +17,7 @@ export default function Donate({ navigate }) {
   const [form, setForm] = useState({ ...initialForm });
   const [success, setSuccess] = useState(null);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -30,8 +31,9 @@ export default function Donate({ navigate }) {
     setSuccess(null);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (submitting) return;
     setError("");
     setSuccess(null);
 
@@ -52,8 +54,9 @@ export default function Donate({ navigate }) {
       return;
     }
 
+    setSubmitting(true);
     try {
-      const donation = addDonation({
+      const donation = await addDonation({
         ...form,
         name: form.name.trim(),
         city: form.city.trim(),
@@ -67,7 +70,9 @@ export default function Donate({ navigate }) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       console.error(err);
-      setError("Unable to save donation. Please try again.");
+      setError(err.message || "Unable to save. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -222,8 +227,9 @@ export default function Donate({ navigate }) {
             <button
               className="btn btn-primary submit-button"
               type="submit"
+              disabled={submitting}
             >
-              Register Donation →
+              {submitting ? "Saving…" : "Register Donation →"}
             </button>
           </form>
         </div>
@@ -254,3 +260,4 @@ export default function Donate({ navigate }) {
     </section>
   );
 }
+

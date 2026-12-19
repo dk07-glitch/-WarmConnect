@@ -1,0 +1,375 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "WarmConnect IAM-restricted demo stack",
+  "Resources": {
+    "DonationsTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": "WarmConnectDonations",
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "id",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "WarmConnect"
+          }
+        ]
+      }
+    },
+    "RequestsTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": "WarmConnectRequests",
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "id",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "WarmConnect"
+          }
+        ]
+      }
+    },
+    "LambdaLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/WarmConnectBackend",
+        "RetentionInDays": 7
+      }
+    },
+    "BackendRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "WarmConnectDatabaseAndLogs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:PutItem",
+                    "dynamodb:Scan"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::GetAtt": [
+                        "DonationsTable",
+                        "Arn"
+                      ]
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "RequestsTable",
+                        "Arn"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/WarmConnectBackend:*"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "BackendFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "LambdaLogs",
+      "Properties": {
+        "FunctionName": "WarmConnectBackend",
+        "Description": "Private WarmConnect relief prototype API",
+        "Runtime": "python3.12",
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "Timeout": 15,
+        "Role": {
+          "Fn::GetAtt": [
+            "BackendRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "\"\"\"WarmConnect private hackathon API. AWS Lambda proxy event (v1/v2).\"\"\"\nimport base64\nimport json\nimport os\nimport re\nimport uuid\nfrom datetime import datetime, timezone\nfrom decimal import Decimal\n\nimport boto3\nfrom botocore.exceptions import ClientError\n\nITEMS = (\"Blankets\", \"Jackets\", \"Sweaters\", \"Winter Caps\", \"Socks\", \"Gloves\")\nddb = boto3.resource(\"dynamodb\")\nddb_client = boto3.client(\"dynamodb\")\ndonations = ddb.Table(os.environ[\"DONATIONS_TABLE\"])\nrequests = ddb.Table(os.environ[\"REQUESTS_TABLE\"])\n\n\ndef json_default(value):\n    if isinstance(value, Decimal):\n        return int(value) if value == value.to_integral_value() else float(value)\n    raise TypeError(\"Unsupported value\")\n\n\ndef respond(status, data=None, message=\"OK\"):\n    return {\n        \"statusCode\": status,\n        \"headers\": {\n            \"Content-Type\": \"application/json\",\n            \"Cache-Control\": \"no-store\",\n            \"X-Content-Type-Options\": \"nosniff\",\n        },\n        \"body\": json.dumps({\"success\": status < 400, \"message\": message, \"data\": data},\n                           default=json_default),\n    }\n\n\ndef string(data, key, *, limit=100, optional=False, allowed=None):\n    value = data.get(key, \"\" if optional else None)\n    if not isinstance(value, str):\n        raise ValueError(f\"{key} must be text\")\n    value = value.strip()\n    if (not value and not optional) or len(value) > limit:\n        raise ValueError(f\"{key} must contain valid text (maximum {limit} characters)\")\n    if allowed is not None and value not in allowed:\n        raise ValueError(f\"Invalid {key}\")\n    return value\n\n\ndef integer(data, key, minimum=1):\n    value = data.get(key)\n    if type(value) is not int or not minimum <= value <= 100000:\n        raise ValueError(f\"{key} must be a whole number from {minimum} to 100000\")\n    return value\n\n\ndef validate(data, kind):\n    if not isinstance(data, dict):\n        raise ValueError(\"Expected a JSON object\")\n    data = dict(data)\n    for old, new in ((\"organization_type\", \"organizationType\"),\n                     (\"required_quantity\", \"requiredQuantity\"),\n                     (\"available_stock\", \"availableStock\")):\n        if old in data and new not in data:\n            data[new] = data[old]\n    result = {\n        \"id\": str(uuid.uuid4()),\n        \"city\": string(data, \"city\"),\n        \"pincode\": string(data, \"pincode\", limit=6),\n        \"item\": string(data, \"item\", allowed=ITEMS),\n        \"notes\": string(data, \"notes\", optional=True, limit=500),\n        \"status\": \"Pending\",\n        \"createdAt\": datetime.now(timezone.utc).isoformat(),\n    }\n    if not re.fullmatch(r\"[1-9][0-9]{5}\", result[\"pincode\"]):\n        raise ValueError(\"Enter a valid six-digit Indian PIN code\")\n    if kind == \"donation\":\n        result.update(name=string(data, \"name\"), quantity=integer(data, \"quantity\"),\n                      condition=string(data, \"condition\", allowed=(\"New\", \"Like New\", \"Good - Used\")),\n                      delivery=string(data, \"delivery\", allowed=(\"Pickup required\", \"Self drop-off\")))\n    else:\n        result.update(organization=string(data, \"organization\"),\n                      organizationType=string(data, \"organizationType\", allowed=(\n                          \"NGO\", \"Shelter\", \"Community Center\", \"Charitable Trust\")),\n                      beneficiaries=integer(data, \"beneficiaries\"),\n                      requiredQuantity=integer(data, \"requiredQuantity\"),\n                      availableStock=integer(data, \"availableStock\", 0),\n                      urgency=string(data, \"urgency\", allowed=(\"Low\", \"Medium\", \"High\", \"Critical\")))\n        if result[\"availableStock\"] >= result[\"requiredQuantity\"]:\n            raise ValueError(\"Available stock must be less than required quantity\")\n        result[\"shortage\"] = result[\"requiredQuantity\"] - result[\"availableStock\"]\n    return result\n\n\ndef all_records(table):\n    # This small, IAM-restricted prototype uses bounded scans. Do not expose\n    # shared records publicly. For production, query a tenant-scoped index.\n    result = []\n    kwargs = {\"ConsistentRead\": True, \"Limit\": 100}\n    while True:\n        page = table.scan(**kwargs)\n        result.extend(page.get(\"Items\", []))\n        if len(result) > 1000:\n            raise ValueError(\"Prototype dataset limit reached; use a paginated API\")\n        key = page.get(\"LastEvaluatedKey\")\n        if not key:\n            break\n        kwargs[\"ExclusiveStartKey\"] = key\n    return sorted(result, key=lambda row: row.get(\"createdAt\", \"\"), reverse=True)\n\n\ndef stats(d, r):\n    return {\n        \"totalDonations\": len(d),\n        \"totalRequests\": len(r),\n        \"totalItems\": sum(x[\"quantity\"] for x in d),\n        \"totalShortage\": sum(x[\"shortage\"] for x in r),\n        \"beneficiaries\": sum(x[\"beneficiaries\"] for x in r),\n        \"criticalRequests\": sum(x[\"urgency\"] == \"Critical\" for x in r),\n        \"organizations\": len({x[\"organization\"].casefold() for x in r}),\n    }\n\n\ndef handler(event, context):\n    method = event.get(\"requestContext\", {}).get(\"http\", {}).get(\"method\") or event.get(\"httpMethod\", \"\")\n    path = (event.get(\"rawPath\") or event.get(\"path\") or \"/\").rstrip(\"/\") or \"/\"\n    path = {\"/api/donations\": \"/donations\", \"/api/ngo-requests\": \"/requests\",\n            \"/api/requests\": \"/requests\", \"/api/dashboard\": \"/dashboard\"}.get(path, path)\n    try:\n        if path == \"/health\" and method == \"GET\":\n            donations.scan(Limit=1, Select=\"COUNT\")\n            requests.scan(Limit=1, Select=\"COUNT\")\n            return respond(200, {\"database\": \"DynamoDB\", \"status\": \"connected\"})\n        if path == \"/\" and method == \"GET\":\n            return respond(200, {\"service\": \"WarmConnect\", \"mode\": \"private prototype\"})\n        if path == \"/dashboard\" and method == \"GET\":\n            d, r = all_records(donations), all_records(requests)\n            return respond(200, {\"stats\": stats(d, r), \"donations\": d, \"requests\": r})\n        if path in (\"/donations\", \"/requests\"):\n            table = donations if path == \"/donations\" else requests\n            if method == \"GET\":\n                return respond(200, all_records(table))\n            if method == \"POST\":\n                raw = event.get(\"body\") or \"\"\n                if event.get(\"isBase64Encoded\"):\n                    raw = base64.b64decode(raw, validate=True).decode(\"utf-8\")\n                if not isinstance(raw, str) or len(raw) > 12000:\n                    return respond(413, message=\"Request body too large\")\n                item = validate(json.loads(raw), \"donation\" if path == \"/donations\" else \"request\")\n                ddb_client.put_item(TableName=table.name,\n                                    Item={k: {\"N\": str(v)} if type(v) is int else {\"S\": v}\n                                          for k, v in item.items()},\n                                    ConditionExpression=\"attribute_not_exists(id)\")\n                return respond(201, item, \"Registered successfully\")\n            return respond(405, message=\"Method not allowed\")\n        return respond(404, message=\"Route not found\")\n    except (ValueError, UnicodeError) as error:\n        return respond(400, message=str(error))\n    except ClientError:\n        # Avoid exposing AWS internals or user data in response/logs.\n        print(\"WarmConnect datastore operation failed\")\n        return respond(503, message=\"Database unavailable. Please retry later.\")\n    except Exception:\n        print(\"WarmConnect unexpected error\")\n        return respond(500, message=\"Unexpected server error\")\n"
+        },
+        "Environment": {
+          "Variables": {
+            "DONATIONS_TABLE": {
+              "Ref": "DonationsTable"
+            },
+            "REQUESTS_TABLE": {
+              "Ref": "RequestsTable"
+            }
+          }
+        }
+      }
+    },
+    "HttpApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": "WarmConnectPrivateAPI",
+        "ProtocolType": "HTTP",
+        "Description": "IAM-authorized prototype. No anonymous access."
+      }
+    },
+    "Integration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::GetAtt": [
+            "BackendFunction",
+            "Arn"
+          ]
+        },
+        "PayloadFormatVersion": "2.0",
+        "IntegrationMethod": "POST",
+        "TimeoutInMillis": 15000
+      }
+    },
+    "ApiLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/apigateway/WarmConnectPrivateAPI",
+        "RetentionInDays": 7
+      }
+    },
+    "ApiStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "StageName": "$default",
+        "AutoDeploy": true,
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 5,
+          "ThrottlingRateLimit": 2
+        },
+        "AccessLogSettings": {
+          "DestinationArn": {
+            "Fn::GetAtt": [
+              "ApiLogs",
+              "Arn"
+            ]
+          },
+          "Format": "{\"requestId\": \"$context.requestId\", \"routeKey\": \"$context.routeKey\", \"status\": \"$context.status\", \"responseLength\": \"$context.responseLength\"}"
+        }
+      }
+    },
+    "ApiInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "BackendFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/*"
+        }
+      }
+    },
+    "HealthRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "GET /health",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "DonationListRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "GET /donations",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "DonationCreateRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "POST /donations",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "RequestListRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "GET /requests",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "RequestCreateRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "POST /requests",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "DashboardRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "GET /dashboard",
+        "AuthorizationType": "AWS_IAM",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "ApiUrl": {
+      "Value": {
+        "Fn::GetAtt": [
+          "HttpApi",
+          "ApiEndpoint"
+        ]
+      }
+    },
+    "FunctionName": {
+      "Value": {
+        "Ref": "BackendFunction"
+      }
+    },
+    "DonationsTable": {
+      "Value": {
+        "Ref": "DonationsTable"
+      }
+    },
+    "RequestsTable": {
+      "Value": {
+        "Ref": "RequestsTable"
+      }
+    }
+  }
+}

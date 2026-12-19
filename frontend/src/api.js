@@ -1,0 +1,25 @@
+// Private cloud demo is local-dev-only. Never embed AWS credentials in Vite.
+export const cloudMode = import.meta.env?.DEV === true &&
+  import.meta.env?.VITE_CLOUD_MODE === "private";
+
+export function createApiClient(base = "http://127.0.0.1:8787", request = fetch) {
+  return async function api(path, method = "GET", data) {
+    const response = await request(base + path, {
+      method,
+      ...(data === undefined ? {} : {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      }),
+      credentials: "omit",
+      signal: AbortSignal.timeout(20000),
+    });
+    let payload;
+    try { payload = await response.json(); }
+    catch { throw new Error("Invalid backend response"); }
+    if (!response.ok || payload.success !== true) {
+      throw new Error(payload.message || "Cloud request failed");
+    }
+    return payload.data;
+  };
+}
+export const api = createApiClient();
