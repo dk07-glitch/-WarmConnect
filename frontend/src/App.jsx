@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import Donate from "./Donate.jsx";
 import Request from "./Request.jsx";
 import Dashboard from "./Dashboard.jsx";
+import Matching from "./Matching.jsx";
 import { getDashboardStats } from "./storage.js";
 import "./App.css";
 
@@ -142,13 +143,23 @@ function Home({ navigate }) {
             <h3>Intelligent Matching</h3>
 
             <p>
-              Planned matching engine prioritizes requests
-              using weather, shortages, urgency and distance.
+              Explore donation recommendations based on
+              weather, resource shortages, urgency
+              and distance using our demonstration module.
             </p>
 
-            <span className="small-tag">
-              Integration in progress
-            </span>
+            <button
+              className="text-button"
+              onClick={() => navigate("matching")}
+            >
+              Explore Smart Matching →
+            </button>
+
+            <div style={{ marginTop: "12px" }}>
+              <span className="small-tag">
+                Demo Mode
+              </span>
+            </div>
           </article>
 
           <article className="feature-card">
@@ -195,13 +206,18 @@ export default function App() {
   function navigate(nextPage) {
     setPage(nextPage);
     setMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
   }
 
   const navigation = [
     { id: "home", label: "Home" },
     { id: "donate", label: "Donate" },
     { id: "request", label: "Request Support" },
+    { id: "matching", label: "Smart Matching" },
     { id: "dashboard", label: "Dashboard" },
   ];
 
@@ -234,6 +250,7 @@ export default function App() {
             <button
               key={nav.id}
               className={page === nav.id ? "active" : ""}
+              aria-current={page === nav.id ? "page" : undefined}
               onClick={() => navigate(nav.id)}
             >
               {nav.label}
@@ -250,11 +267,21 @@ export default function App() {
       </header>
 
       <main className="main-content">
-        {page === "home" && <Home navigate={navigate} />}
+        {page === "home" && (
+          <Home navigate={navigate} />
+        )}
 
-        {page === "donate" && <Donate navigate={navigate} />}
+        {page === "donate" && (
+          <Donate navigate={navigate} />
+        )}
 
-        {page === "request" && <Request navigate={navigate} />}
+        {page === "request" && (
+          <Request navigate={navigate} />
+        )}
+
+        {page === "matching" && (
+          <Matching navigate={navigate} />
+        )}
 
         {page === "dashboard" && (
           <Dashboard navigate={navigate} />
