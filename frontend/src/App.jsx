@@ -1,0 +1,283 @@
+
+import React, { useState } from "react";
+import Donate from "./Donate.jsx";
+import Request from "./Request.jsx";
+import Dashboard from "./Dashboard.jsx";
+import { getDashboardStats } from "./storage.js";
+import "./App.css";
+
+function Home({ navigate }) {
+  const stats = getDashboardStats();
+
+  return (
+    <>
+      <section className="hero">
+        <div className="hero-content">
+          <span className="eyebrow">
+            WINTER RELIEF • COMMUNITY IMPACT
+          </span>
+
+          <h1>
+            Share Warmth.
+            <br />
+            <span>Change Lives.</span>
+          </h1>
+
+          <p>
+            Connecting generous donors with NGOs and shelters
+            to deliver winter essentials where they are needed most.
+          </p>
+
+          <div className="hero-buttons">
+            <button
+              className="btn btn-gold"
+              onClick={() => navigate("donate")}
+            >
+              Donate Now →
+            </button>
+
+            <button
+              className="btn btn-outline-light"
+              onClick={() => navigate("request")}
+            >
+              Request Support
+            </button>
+          </div>
+
+          <div className="hero-tags">
+            <span>✓ Weather-aware design</span>
+            <span>✓ Community focused</span>
+            <span>✓ AWS-ready architecture</span>
+          </div>
+        </div>
+
+        <div className="hero-visual">
+          <div className="hero-symbol">🧣</div>
+
+          <h2>Every donation matters.</h2>
+
+          <p>
+            A small act of kindness can make a big difference.
+          </p>
+
+          <div className="hero-item-icons">
+            <span>🧥</span>
+            <span>🧤</span>
+            <span>🧦</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="stats-strip">
+        <div>
+          <strong>{stats.totalDonations}</strong>
+          <span>Donations Registered</span>
+        </div>
+
+        <div>
+          <strong>{stats.totalItems}</strong>
+          <span>Items Offered</span>
+        </div>
+
+        <div>
+          <strong>{stats.organizations}</strong>
+          <span>Organizations Registered</span>
+        </div>
+
+        <div>
+          <strong>{stats.beneficiaries}</strong>
+          <span>Reported Beneficiaries</span>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-heading">
+          <span className="section-label">OUR MISSION</span>
+
+          <h2>How WarmConnect Works</h2>
+
+          <p>
+            Making winter relief more organized,
+            transparent and effective.
+          </p>
+        </div>
+
+        <div className="feature-grid">
+          <article className="feature-card">
+            <div className="feature-icon">🎁</div>
+            <h3>Donate Essentials</h3>
+
+            <p>
+              Register blankets, jackets, sweaters and other
+              winter essentials available for donation.
+            </p>
+
+            <button
+              className="text-button"
+              onClick={() => navigate("donate")}
+            >
+              Make a donation →
+            </button>
+          </article>
+
+          <article className="feature-card">
+            <div className="feature-icon">🏠</div>
+            <h3>Request Support</h3>
+
+            <p>
+              NGOs and shelters can register their resource
+              requirements, available stock and urgency.
+            </p>
+
+            <button
+              className="text-button"
+              onClick={() => navigate("request")}
+            >
+              Register a request →
+            </button>
+          </article>
+
+          <article className="feature-card">
+            <div className="feature-icon">🧠</div>
+            <h3>Intelligent Matching</h3>
+
+            <p>
+              Planned matching engine prioritizes requests
+              using weather, shortages, urgency and distance.
+            </p>
+
+            <span className="small-tag">
+              Integration in progress
+            </span>
+          </article>
+
+          <article className="feature-card">
+            <div className="feature-icon">📊</div>
+            <h3>Impact Dashboard</h3>
+
+            <p>
+              Monitor registered donations, resource shortages
+              and organization requests in one place.
+            </p>
+
+            <button
+              className="text-button"
+              onClick={() => navigate("dashboard")}
+            >
+              View dashboard →
+            </button>
+          </article>
+        </div>
+      </section>
+
+      <section className="mission-banner">
+        <h2>Be someone's reason to stay warm.</h2>
+
+        <p>
+          Together, we can build a more compassionate winter.
+        </p>
+
+        <button
+          className="btn btn-gold"
+          onClick={() => navigate("donate")}
+        >
+          Get Involved
+        </button>
+      </section>
+    </>
+  );
+}
+
+export default function App() {
+  const [page, setPage] = useState("home");
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  function navigate(nextPage) {
+    setPage(nextPage);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const navigation = [
+    { id: "home", label: "Home" },
+    { id: "donate", label: "Donate" },
+    { id: "request", label: "Request Support" },
+    { id: "dashboard", label: "Dashboard" },
+  ];
+
+  return (
+    <div className="app">
+      <header className="navbar">
+        <button
+          className="brand"
+          onClick={() => navigate("home")}
+        >
+          <span className="brand-icon">❄</span>
+
+          <span>
+            Warm<span className="brand-accent">Connect</span>
+            <small>WINTER RELIEF NETWORK</small>
+          </span>
+        </button>
+
+        <button
+          className="menu-toggle"
+          aria-label="Toggle navigation"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          ☰
+        </button>
+
+        <nav className={`nav-links ${menuOpen ? "open" : ""}`}>
+          {navigation.map((nav) => (
+            <button
+              key={nav.id}
+              className={page === nav.id ? "active" : ""}
+              onClick={() => navigate(nav.id)}
+            >
+              {nav.label}
+            </button>
+          ))}
+        </nav>
+
+        <button
+          className="btn btn-primary nav-donate"
+          onClick={() => navigate("donate")}
+        >
+          Give Warmth ♡
+        </button>
+      </header>
+
+      <main className="main-content">
+        {page === "home" && <Home navigate={navigate} />}
+
+        {page === "donate" && <Donate navigate={navigate} />}
+
+        {page === "request" && <Request navigate={navigate} />}
+
+        {page === "dashboard" && (
+          <Dashboard navigate={navigate} />
+        )}
+      </main>
+
+      <footer className="footer">
+        <div>
+          <h3>❄ WarmConnect</h3>
+          <p>Technology for a warmer world.</p>
+        </div>
+
+        <div>
+          <p>AWS Winter Hacks Project</p>
+          <small>
+            Prototype • Intelligent Winter Relief System
+          </small>
+        </div>
+
+        <div>
+          <small>© 2026 WarmConnect Team</small>
+        </div>
+      </footer>
+    </div>
+  );
+}
