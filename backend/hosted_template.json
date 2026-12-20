@@ -1,0 +1,679 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "WarmConnect separate AWS-hosted public landing and account-isolated demo",
+  "Metadata": {
+    "AWSToolsMetrics": {
+      "AWSAgentToolkit": "aws-cloudformation@3"
+    },
+    "com.aws.cloudformation.Context": {
+      "must": [
+        "Keep private stack unchanged",
+        "Never expose private or other users' records",
+        "All data routes require Cognito access token"
+      ]
+    }
+  },
+  "Resources": {
+    "Hosting": {
+      "Type": "AWS::Amplify::App",
+      "Properties": {
+        "Name": "WarmConnect-hosted",
+        "Platform": "WEB",
+        "Description": "Public landing page and authenticated demo",
+        "CustomHeaders": "customHeaders:\n  - pattern: '**'\n    headers:\n      - key: 'X-Content-Type-Options'\n        value: 'nosniff'\n      - key: 'Referrer-Policy'\n        value: 'no-referrer'\n      - key: 'X-Frame-Options'\n        value: 'DENY'\n      - key: 'Permissions-Policy'\n        value: 'camera=(), microphone=(), geolocation=()'\n      - key: 'Content-Security-Policy'\n        value: \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.execute-api.ap-south-1.amazonaws.com https://*.auth.ap-south-1.amazoncognito.com; base-uri 'self'; frame-ancestors 'none'; object-src 'none'\"\n"
+      }
+    },
+    "HostingBranch": {
+      "Type": "AWS::Amplify::Branch",
+      "Properties": {
+        "AppId": {
+          "Fn::GetAtt": [
+            "Hosting",
+            "AppId"
+          ]
+        },
+        "BranchName": "demo",
+        "Stage": "PRODUCTION",
+        "EnableAutoBuild": false
+      }
+    },
+    "Artifacts": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "IgnorePublicAcls": true,
+          "BlockPublicPolicy": true,
+          "RestrictPublicBuckets": true
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "ExpireBuildAssets",
+              "Status": "Enabled",
+              "ExpirationInDays": 30
+            }
+          ]
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "ArtifactsPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "Artifacts"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "amplify.amazonaws.com"
+              },
+              "Action": "s3:ListBucket",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Artifacts",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  },
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn%3Aaws%3Aamplify%3A${AWS::Region}%3A${AWS::AccountId}%3Aapps%2F${Hosting.AppId}%2Fbranches%2Fdemo"
+                  }
+                }
+              }
+            },
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "amplify.amazonaws.com"
+              },
+              "Action": "s3:GetObject",
+              "Resource": {
+                "Fn::Sub": "${Artifacts.Arn}/*"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  },
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn%3Aaws%3Aamplify%3A${AWS::Region}%3A${AWS::AccountId}%3Aapps%2F${Hosting.AppId}%2Fbranches%2Fdemo"
+                  }
+                }
+              }
+            },
+            {
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "Artifacts",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "${Artifacts.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Users": {
+      "Type": "AWS::Cognito::UserPool",
+      "Properties": {
+        "UserPoolName": "WarmConnectHostedUsers",
+        "UserPoolTier": "LITE",
+        "UsernameAttributes": [
+          "email"
+        ],
+        "AutoVerifiedAttributes": [
+          "email"
+        ],
+        "AdminCreateUserConfig": {
+          "AllowAdminCreateUserOnly": false
+        },
+        "AccountRecoverySetting": {
+          "RecoveryMechanisms": [
+            {
+              "Name": "verified_email",
+              "Priority": 1
+            }
+          ]
+        },
+        "Policies": {
+          "PasswordPolicy": {
+            "MinimumLength": 12,
+            "RequireLowercase": true,
+            "RequireUppercase": true,
+            "RequireNumbers": true,
+            "RequireSymbols": true
+          }
+        },
+        "EmailConfiguration": {
+          "EmailSendingAccount": "COGNITO_DEFAULT"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Client": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "Users"
+        },
+        "ClientName": "WarmConnectBrowser",
+        "GenerateSecret": false,
+        "AllowedOAuthFlowsUserPoolClient": true,
+        "AllowedOAuthFlows": [
+          "code"
+        ],
+        "AllowedOAuthScopes": [
+          "openid",
+          "email"
+        ],
+        "CallbackURLs": [
+          {
+            "Fn::Sub": "https://demo.${Hosting.DefaultDomain}/"
+          }
+        ],
+        "LogoutURLs": [
+          {
+            "Fn::Sub": "https://demo.${Hosting.DefaultDomain}/"
+          }
+        ],
+        "SupportedIdentityProviders": [
+          "COGNITO"
+        ],
+        "ExplicitAuthFlows": [
+          "ALLOW_REFRESH_TOKEN_AUTH"
+        ],
+        "PreventUserExistenceErrors": "ENABLED",
+        "EnableTokenRevocation": true,
+        "AccessTokenValidity": 1,
+        "IdTokenValidity": 1,
+        "RefreshTokenValidity": 1,
+        "TokenValidityUnits": {
+          "AccessToken": "hours",
+          "IdToken": "hours",
+          "RefreshToken": "days"
+        }
+      }
+    },
+    "LoginDomain": {
+      "Type": "AWS::Cognito::UserPoolDomain",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "Users"
+        },
+        "Domain": {
+          "Fn::Sub": "warmconnect-hacks-${AWS::AccountId}"
+        },
+        "ManagedLoginVersion": 1
+      }
+    },
+    "Records": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "owner",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "owner",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "id",
+            "KeyType": "RANGE"
+          }
+        ],
+        "SSESpecification": {
+          "SSEEnabled": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/WarmConnectHostedBackend",
+        "RetentionInDays": 7
+      }
+    },
+    "Role": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "ScopedDemoRecords",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:Query",
+                    "dynamodb:PutItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Records",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/WarmConnectHostedBackend:*"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Function": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "WarmConnectHostedBackend",
+        "Runtime": "python3.12",
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "Timeout": 15,
+        "Role": {
+          "Fn::GetAtt": [
+            "Role",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "\"\"\"Cloud adaptation of the team's Intelligent_Matching scoring and allocation.\n\nInput is live DynamoDB records, not local JSON. This calculates a recommendation\nfor one selected donation; it does not reserve or change inventory.\n\"\"\"\nimport json\nimport math\nimport time\nfrom urllib.parse import urlencode\nfrom urllib.request import Request, urlopen\n\nGEOCODING_URL = \"https://geocoding-api.open-meteo.com/v1/search\"\nWEATHER_URL = \"https://api.open-meteo.com/v1/forecast\"\nWEATHER_CACHE = {}\nURGENCY_ORDER = {\"Critical\": 4, \"High\": 3, \"Medium\": 2, \"Low\": 1}\n\n\ndef city_key(city):\n    return \" \".join(str(city).casefold().split())\n\n\ndef fetch_json(url, params):\n    request = Request(url + \"?\" + urlencode(params),\n                      headers={\"User-Agent\": \"WarmConnect-Hackathon/1.0\",\n                               \"Accept\": \"application/json\"})\n    with urlopen(request, timeout=3) as response:\n        return json.loads(response.read(200_000))\n\n\ndef get_city_weather(city):\n    \"\"\"Send only the city name to Open-Meteo; never donor/NGO names or PINs.\"\"\"\n    key = city_key(city)\n    cached = WEATHER_CACHE.get(key)\n    now = time.monotonic()\n    if cached and now - cached[0] < 300:\n        return cached[1]\n    result = {\"source\": \"Open-Meteo\", \"status\": \"unavailable\",\n              \"temperature\": None, \"observedAt\": None}\n    try:\n        geo = fetch_json(GEOCODING_URL, {\"name\": city, \"count\": 10, \"language\": \"en\",\n                                         \"format\": \"json\", \"countryCode\": \"IN\"})\n        locations = geo.get(\"results\", [])\n        location = next((x for x in locations if x.get(\"country_code\") == \"IN\"\n                         and city_key(x.get(\"name\", \"\")) == key), None)\n        if location:\n            weather = fetch_json(WEATHER_URL, {\n                \"latitude\": location[\"latitude\"], \"longitude\": location[\"longitude\"],\n                \"current\": \"temperature_2m\", \"temperature_unit\": \"celsius\", \"timezone\": \"UTC\"})\n            current = weather[\"current\"]\n            temp = float(current[\"temperature_2m\"])\n            observed_at = current[\"time\"]\n            if math.isfinite(temp) and -80 <= temp <= 65 and isinstance(observed_at, str):\n                result = {\"source\": \"Open-Meteo\", \"status\": \"available\",\n                          \"temperature\": temp, \"observedAt\": observed_at}\n    except (OSError, ValueError, KeyError, TypeError, AttributeError):\n        # A provider outage does not prevent matching. Do not fabricate weather.\n        pass\n    if len(WEATHER_CACHE) >= 32:\n        WEATHER_CACHE.pop(next(iter(WEATHER_CACHE)))\n    WEATHER_CACHE[key] = (now, result)\n    return result\n\n\ndef priority_components(urgency, temperature, shortage):\n    # Based on teammate's 50/30/20 scoring. Critical now has explicit support.\n    urgency_points = {\"Critical\": 50, \"High\": 45, \"Medium\": 30, \"Low\": 10}[urgency]\n    weather_points = (0 if temperature is None else\n                      30 if temperature <= 10 else 20 if temperature <= 18\n                      else 10 if temperature <= 25 else 0)\n    shortage_points = 20 if shortage >= 30 else 10 if shortage >= 15 else 5\n    return {\"urgency\": urgency_points, \"weather\": weather_points, \"shortage\": shortage_points}\n\n\ndef recommend(donation, requests, weather_lookup=get_city_weather):\n    eligible = []\n    for request in requests:\n        if (request.get(\"status\") != \"Pending\"\n            or request.get(\"urgency\") not in URGENCY_ORDER\n            or city_key(request.get(\"city\")) != city_key(donation[\"city\"])\n            or request.get(\"item\") != donation[\"item\"]):\n            continue\n        shortage = max(0, int(request[\"requiredQuantity\"]) - int(request[\"availableStock\"]))\n        if shortage:\n            eligible.append((request, shortage))\n\n    weather = (weather_lookup(donation[\"city\"]) if eligible else\n               {\"source\": \"Open-Meteo\", \"status\": \"not_needed\",\n                \"temperature\": None, \"observedAt\": None})\n    candidates = []\n    for request, shortage in eligible:\n        components = priority_components(request[\"urgency\"], weather[\"temperature\"], shortage)\n        candidates.append((request, shortage, components, sum(components.values())))\n    candidates.sort(key=lambda x: (-x[3], -URGENCY_ORDER[x[0][\"urgency\"]],\n                                   -x[1], x[0].get(\"createdAt\", \"\"), x[0][\"id\"]))\n\n    available = int(donation[\"quantity\"])\n    matches = []\n    for request, shortage, components, score in candidates:\n        if available <= 0:\n            break\n        quantity = min(available, shortage)\n        available -= quantity\n        weather_reason = (f'{weather[\"temperature\"]:g}\u00b0C (+{components[\"weather\"]})'\n                          if weather[\"temperature\"] is not None\n                          else \"Weather unavailable (+0; no simulated temperature)\")\n        matches.append({\n            \"id\": f'{donation[\"id\"]}:{request[\"id\"]}', \"requestId\": request[\"id\"],\n            **{k: request[k] for k in (\"organization\", \"organizationType\", \"city\",\n                                     \"pincode\", \"item\", \"urgency\", \"beneficiaries\",\n                                     \"requiredQuantity\", \"availableStock\")},\n            \"shortage\": shortage, \"temperature\": weather[\"temperature\"], \"distance\": None,\n            \"priorityScore\": score, \"scoreComponents\": components,\n            \"recommendedQuantity\": quantity, \"status\": \"Recommended\",\n            \"reason\": (f'Same city and item. {request[\"urgency\"]} urgency '\n                       f'(+{components[\"urgency\"]}); {shortage} unmet items '\n                       f'(+{components[\"shortage\"]}); {weather_reason}.'),\n        })\n    return {\n        \"isDemo\": False, \"source\": \"AWS DynamoDB\", \"weather\": weather,\n        \"donation\": {k: donation[k] for k in (\"id\", \"name\", \"city\", \"pincode\", \"item\", \"quantity\")},\n        \"matches\": matches, \"eligibleRequests\": len(eligible),\n        \"eligibleShortage\": sum(shortage for _, shortage in eligible),\n        \"eligibleCriticalRequests\": sum(request[\"urgency\"] == \"Critical\" for request, _ in eligible),\n        \"recommendationOnly\": True,\n    }\n\n\n\"\"\"Shared validation contract for the hosted demo.\"\"\"\nimport json\nimport re\nimport uuid\nfrom datetime import datetime, timezone\nfrom decimal import Decimal\n\n\nITEMS = (\"Blankets\", \"Jackets\", \"Sweaters\", \"Winter Caps\", \"Socks\", \"Gloves\")\n\ndef json_default(value):\n    if isinstance(value, Decimal):\n        return int(value) if value == value.to_integral_value() else float(value)\n    raise TypeError(\"Unsupported value\")\n\ndef respond(status, data=None, message=\"OK\"):\n    return {\n        \"statusCode\": status,\n        \"headers\": {\n            \"Content-Type\": \"application/json\",\n            \"Cache-Control\": \"no-store\",\n            \"X-Content-Type-Options\": \"nosniff\",\n        },\n        \"body\": json.dumps({\"success\": status < 400, \"message\": message, \"data\": data},\n                           default=json_default),\n    }\n\ndef string(data, key, *, limit=100, optional=False, allowed=None):\n    value = data.get(key, \"\" if optional else None)\n    if not isinstance(value, str):\n        raise ValueError(f\"{key} must be text\")\n    value = value.strip()\n    if (not value and not optional) or len(value) > limit:\n        raise ValueError(f\"{key} must contain valid text (maximum {limit} characters)\")\n    if allowed is not None and value not in allowed:\n        raise ValueError(f\"Invalid {key}\")\n    return value\n\ndef integer(data, key, minimum=1):\n    value = data.get(key)\n    if type(value) is not int or not minimum <= value <= 100000:\n        raise ValueError(f\"{key} must be a whole number from {minimum} to 100000\")\n    return value\n\ndef validate(data, kind):\n    if not isinstance(data, dict):\n        raise ValueError(\"Expected a JSON object\")\n    data = dict(data)\n    for old, new in ((\"organization_type\", \"organizationType\"),\n                     (\"required_quantity\", \"requiredQuantity\"),\n                     (\"available_stock\", \"availableStock\")):\n        if old in data and new not in data:\n            data[new] = data[old]\n    result = {\n        \"id\": str(uuid.uuid4()),\n        \"city\": string(data, \"city\"),\n        \"pincode\": string(data, \"pincode\", limit=6),\n        \"item\": string(data, \"item\", allowed=ITEMS),\n        \"notes\": string(data, \"notes\", optional=True, limit=500),\n        \"status\": \"Pending\",\n        \"createdAt\": datetime.now(timezone.utc).isoformat(),\n    }\n    if not re.fullmatch(r\"[1-9][0-9]{5}\", result[\"pincode\"]):\n        raise ValueError(\"Enter a valid six-digit Indian PIN code\")\n    if kind == \"donation\":\n        result.update(name=string(data, \"name\"), quantity=integer(data, \"quantity\"),\n                      condition=string(data, \"condition\", allowed=(\"New\", \"Like New\", \"Good - Used\")),\n                      delivery=string(data, \"delivery\", allowed=(\"Pickup required\", \"Self drop-off\")))\n    else:\n        result.update(organization=string(data, \"organization\"),\n                      organizationType=string(data, \"organizationType\", allowed=(\n                          \"NGO\", \"Shelter\", \"Community Center\", \"Charitable Trust\")),\n                      beneficiaries=integer(data, \"beneficiaries\"),\n                      requiredQuantity=integer(data, \"requiredQuantity\"),\n                      availableStock=integer(data, \"availableStock\", 0),\n                      urgency=string(data, \"urgency\", allowed=(\"Low\", \"Medium\", \"High\", \"Critical\")))\n        if result[\"availableStock\"] >= result[\"requiredQuantity\"]:\n            raise ValueError(\"Available stock must be less than required quantity\")\n        result[\"shortage\"] = result[\"requiredQuantity\"] - result[\"availableStock\"]\n    return result\n\ndef stats(d, r):\n    return {\n        \"totalDonations\": len(d),\n        \"totalRequests\": len(r),\n        \"totalItems\": sum(x[\"quantity\"] for x in d),\n        \"totalShortage\": sum(x[\"shortage\"] for x in r),\n        \"beneficiaries\": sum(x[\"beneficiaries\"] for x in r),\n        \"criticalRequests\": sum(x[\"urgency\"] == \"Critical\" for x in r),\n        \"organizations\": len({x[\"organization\"].casefold() for x in r}),\n    }\n\n\n\"\"\"Account-scoped public demo API. Only API Gateway JWT access tokens are accepted.\"\"\"\nimport os\nfrom boto3.dynamodb.conditions import Key\nimport boto3\nfrom botocore.exceptions import ClientError\nimport json\nimport base64\n\ntable = boto3.resource(\"dynamodb\").Table(os.environ[\"HOSTED_TABLE\"])\nMAX_RECORDS = 100\n\ndef records(owner):\n    data = table.query(KeyConditionExpression=Key(\"owner\").eq(owner), ConsistentRead=True, Limit=MAX_RECORDS + 1)\n    items = data.get(\"Items\", [])\n    if data.get(\"LastEvaluatedKey\") or len(items) > MAX_RECORDS:\n        raise ValueError(\"Demo record limit reached.\")\n    d, r = [], []\n    for item in items:\n        public = {k: v for k, v in item.items() if k not in (\"owner\", \"kind\")}\n        (d if item[\"kind\"] == \"donation\" else r).append(public)\n    for group in (d, r):\n        group.sort(key=lambda x: x[\"createdAt\"], reverse=True)\n    return d, r\n\ndef handler(event, context):\n    ctx = event.get(\"requestContext\", {})\n    claims = ctx.get(\"authorizer\", {}).get(\"jwt\", {}).get(\"claims\", {})\n    owner = claims.get(\"sub\")\n    if not isinstance(owner, str) or not owner or len(owner) > 200 or claims.get(\"token_use\") != \"access\":\n        return respond(401, message=\"Sign in required\")\n    path = event.get(\"rawPath\", \"\")\n    method = ctx.get(\"http\", {}).get(\"method\")\n    try:\n        if (method, path) not in {(\"GET\", \"/dashboard\"), (\"GET\", \"/donations\"), (\"GET\", \"/requests\"),\n                                 (\"POST\", \"/donations\"), (\"POST\", \"/requests\"), (\"POST\", \"/match\")}:\n            return respond(404, message=\"Route not found\")\n        d, r = records(owner)\n        if method == \"GET\":\n            if path == \"/dashboard\":\n                return respond(200, {\"donations\": d, \"requests\": r, \"stats\": stats(d, r)})\n            return respond(200, d if path == \"/donations\" else r)\n        raw = event.get(\"body\") or \"\"\n        if event.get(\"isBase64Encoded\"):\n            raw = base64.b64decode(raw, validate=True).decode(\"utf-8\")\n        if not isinstance(raw, str) or len(raw) > 12000:\n            return respond(413, message=\"Request body too large\")\n        payload = json.loads(raw)\n        if not isinstance(payload, dict):\n            return respond(400, message=\"Expected a JSON object\")\n        if path == \"/match\":\n            donation_id = string(payload, \"donationId\", limit=100)\n            donation = next((item for item in d if item[\"id\"] == donation_id and item[\"status\"] == \"Pending\"), None)\n            if not donation:\n                return respond(404, message=\"Available donation not found\")\n            return respond(200, recommend(donation, r))\n        if len(d) + len(r) >= MAX_RECORDS:\n            return respond(409, message=\"Demo record limit reached\")\n        kind = \"donation\" if path == \"/donations\" else \"request\"\n        item = validate(payload, kind)\n        table.put_item(Item={**item, \"owner\": owner, \"kind\": kind}, ConditionExpression=\"attribute_not_exists(id)\")\n        return respond(201, item, \"Registered successfully\")\n    except (ValueError, UnicodeError) as exc:\n        return respond(400, message=str(exc))\n    except ClientError:\n        return respond(503, message=\"Database unavailable. Please retry later.\")\n    except Exception:\n        return respond(500, message=\"Unexpected server error\")\n"
+        },
+        "Environment": {
+          "Variables": {
+            "HOSTED_TABLE": {
+              "Ref": "Records"
+            }
+          }
+        }
+      },
+      "DependsOn": "Logs"
+    },
+    "Api": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": "WarmConnectHostedAPI",
+        "ProtocolType": "HTTP",
+        "CorsConfiguration": {
+          "AllowOrigins": [
+            {
+              "Fn::Sub": "https://demo.${Hosting.DefaultDomain}"
+            }
+          ],
+          "AllowHeaders": [
+            "authorization",
+            "content-type"
+          ],
+          "AllowMethods": [
+            "GET",
+            "POST",
+            "OPTIONS"
+          ],
+          "MaxAge": 600
+        }
+      }
+    },
+    "Jwt": {
+      "Type": "AWS::ApiGatewayV2::Authorizer",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "Name": "VerifiedCognito",
+        "AuthorizerType": "JWT",
+        "IdentitySource": [
+          "$request.header.Authorization"
+        ],
+        "JwtConfiguration": {
+          "Issuer": {
+            "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${Users}"
+          },
+          "Audience": [
+            {
+              "Ref": "Client"
+            }
+          ]
+        }
+      }
+    },
+    "Integration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::GetAtt": [
+            "Function",
+            "Arn"
+          ]
+        },
+        "PayloadFormatVersion": "2.0",
+        "IntegrationMethod": "POST",
+        "TimeoutInMillis": 15000
+      }
+    },
+    "ApiLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/apigateway/WarmConnectHostedAPI",
+        "RetentionInDays": 7
+      }
+    },
+    "Stage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "StageName": "$default",
+        "AutoDeploy": true,
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 5,
+          "ThrottlingRateLimit": 2
+        },
+        "AccessLogSettings": {
+          "DestinationArn": {
+            "Fn::GetAtt": [
+              "ApiLogs",
+              "Arn"
+            ]
+          },
+          "Format": "{\"requestId\": \"$context.requestId\", \"routeKey\": \"$context.routeKey\", \"status\": \"$context.status\"}"
+        }
+      }
+    },
+    "Permission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Function"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/*/*"
+        }
+      }
+    },
+    "DashboardRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "GET /dashboard",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "Jwt"
+        },
+        "AuthorizationScopes": [
+          "openid"
+        ],
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "DonationsRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "GET /donations",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "Jwt"
+        },
+        "AuthorizationScopes": [
+          "openid"
+        ],
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "DonateRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "POST /donations",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "Jwt"
+        },
+        "AuthorizationScopes": [
+          "openid"
+        ],
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "RequestsRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "GET /requests",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "Jwt"
+        },
+        "AuthorizationScopes": [
+          "openid"
+        ],
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "RequestRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "POST /requests",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "Jwt"
+        },
+        "AuthorizationScopes": [
+          "openid"
+        ],
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "MatchRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Api"
+        },
+        "RouteKey": "POST /match",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "Jwt"
+        },
+        "AuthorizationScopes": [
+          "openid"
+        ],
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "SiteUrl": {
+      "Value": {
+        "Fn::Sub": "https://demo.${Hosting.DefaultDomain}"
+      }
+    },
+    "ApiUrl": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Api",
+          "ApiEndpoint"
+        ]
+      }
+    },
+    "LoginDomain": {
+      "Value": {
+        "Fn::Sub": "https://warmconnect-hacks-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com"
+      }
+    },
+    "ClientId": {
+      "Value": {
+        "Ref": "Client"
+      }
+    },
+    "PoolId": {
+      "Value": {
+        "Ref": "Users"
+      }
+    },
+    "ArtifactsBucket": {
+      "Value": {
+        "Ref": "Artifacts"
+      }
+    },
+    "AppId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Hosting",
+          "AppId"
+        ]
+      }
+    },
+    "RecordsTable": {
+      "Value": {
+        "Ref": "Records"
+      }
+    }
+  }
+}

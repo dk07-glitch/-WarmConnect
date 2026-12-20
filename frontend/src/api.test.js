@@ -35,3 +35,18 @@ test("existing local mode still stores donations and requests", async () => {
   assert.equal(getDashboardStats().totalShortage, 8);
   assert.equal(getDashboardStats().criticalRequests, 1);
 });
+
+test("hosted client sends a bearer access token, and does not call API without a session", async () => {
+  let seen = null;
+  const request = async (_, options) => {
+    seen = options;
+    return new Response(JSON.stringify({ success: true, data: [] }), { status: 200 });
+  };
+  const authenticated = createApiClient("https://example.test", request, () => "test-access-token");
+  await authenticated("/dashboard");
+  assert.equal(seen.headers.Authorization, "Bearer test-access-token");
+  assert.equal(seen.credentials, "omit");
+  seen = null;
+  await assert.rejects(createApiClient("https://example.test", request, () => null)("/dashboard"), /sign in/i);
+  assert.equal(seen, null);
+});
