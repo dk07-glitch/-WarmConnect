@@ -1005,3 +1005,52 @@ tbody tr:hover {
     font-size: 28px;
   }
 }
+
+/* Project About page */
+.about-hero {
+  padding: clamp(44px, 7vw, 94px) 7%;
+  background: #12372a;
+  color: #fff;
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(220px, 0.8fr);
+  align-items: center;
+  gap: 42px;
+}
+.about-hero-copy h1 { font-size: clamp(38px, 6vw, 70px); line-height: 1.05; margin: 16px 0; letter-spacing: -2px; }
+.about-hero-copy h1 span { color: var(--gold); }
+.about-hero-copy p { color: #dcebe2; font-size: 18px; line-height: 1.7; max-width: 620px; margin-bottom: 26px; }
+.about-hero-art { display: grid; justify-items: center; gap: 20px; border: 1px solid #ffffff2f; border-radius: 24px; background: #ffffff0c; padding: 40px 20px; }
+.about-hero-art > span { font-size: 120px; line-height: 1; color: var(--gold); }
+.about-art-label { text-align: center; color: #dcebe2; font-size: 15px; }
+.about-mission { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; margin-bottom: 54px; }
+.about-mission h2 { color: var(--green); font-size: clamp(25px, 3vw, 38px); margin: 12px 0; line-height: 1.2; }
+.about-mission p { color: #58695f; font-size: 17px; line-height: 1.8; }
+.about-workflow { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 18px; }
+.about-step { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; height: 40px; width: 40px; background: var(--green-light); color: var(--green); font-size: 18px; font-weight: 800; margin-bottom: 10px; }
+.about-tech-section { background: #e7f1eb; }
+.about-architecture { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 34px; margin: 28px 0; }
+.about-arch-node { position: relative; padding: 18px 12px; background: #fff; border: 1px solid var(--border); border-radius: 12px; text-align: center; color: var(--green); font-weight: 700; }
+.about-arch-arrow { position: absolute; left: -28px; top: 50%; transform: translateY(-50%); color: var(--green-medium); font-size: 22px; }
+.about-service-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 15px; }
+.about-service { background: #fff; border-radius: 14px; padding: 22px; border: 1px solid var(--border); }
+.about-service h3 { font-size: 17px; color: var(--green); margin: 0 0 8px; }
+.about-service p { margin: 0; color: #58695f; line-height: 1.6; }
+.about-team-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; }
+.about-member { text-align: center; padding: 28px 20px; }
+.about-member-avatar { width: 75px; height: 75px; border-radius: 22px; display: grid; place-items: center; color: var(--green); background: var(--green-light); font-size: 26px; font-weight: 800; margin: 0 auto 18px; }
+.about-member-role { color: var(--green-medium); font-size: 13px; font-weight: 700; margin: 6px 0 12px; }
+.about-demo-note { background: #f5eedc; color: #554623; border-radius: 14px; padding: 22px 26px; margin-top: 32px; }
+.about-demo-note h3 { margin: 0 0 8px; font-size: 18px; }
+.about-demo-note p { margin: 0; line-height: 1.65; }
+@media (max-width: 950px) {
+  .about-workflow, .about-service-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .about-hero { grid-template-columns: minmax(0,1fr) minmax(160px,0.55fr); }
+}
+@media (max-width: 640px) {
+  .about-hero, .about-mission, .about-team-grid, .about-service-grid, .about-workflow, .about-architecture { grid-template-columns: 1fr; }
+  .about-hero { gap: 20px; }
+  .about-hero-art { padding: 24px; }
+  .about-hero-art > span { font-size: 70px; }
+  .about-architecture { gap: 26px; }
+  .about-arch-arrow { left: 50%; top: -24px; transform: translateX(-50%) rotate(90deg); }
+}

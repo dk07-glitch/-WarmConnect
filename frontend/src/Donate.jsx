@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import { publicDemoMode, DEMO_CITIES } from "./publicDemo.js";
 import { addDonation, ITEMS } from "./storage.js";
 
 const initialForm = {
@@ -37,8 +38,8 @@ export default function Donate({ navigate }) {
     setError("");
     setSuccess(null);
 
-    if (!form.name.trim() || !form.city.trim()) {
-      setError("Please enter your name and city.");
+    if ((!publicDemoMode && !form.name.trim()) || !form.city.trim()) {
+      setError("Please choose a city and enter the donor name if required.");
       return;
     }
 
@@ -94,6 +95,7 @@ export default function Donate({ navigate }) {
           <h2>Donation Details</h2>
 
           <p className="muted">
+            {publicDemoMode && "Shared public demo: your fictional entry will be visible to everyone. A demo name is generated automatically. "}
             Complete the form to register your contribution.
           </p>
 
@@ -122,20 +124,26 @@ export default function Donate({ navigate }) {
 
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
+              {!publicDemoMode && (
               <label>
                 Donor Name *
                 <input
                   name="name"
                   value={form.name}
                   onChange={handleChange}
-                  placeholder="Enter your name"
+                  placeholder="Example: Demo Donor"
                   maxLength={100}
                   required
                 />
               </label>
+              )}
 
               <label>
                 City *
+                {publicDemoMode ? <select name="city" value={form.city} onChange={handleChange} required>
+                  <option value="">Choose demo city</option>
+                  {DEMO_CITIES.map(city => <option key={city}>{city}</option>)}
+                </select> : (
                 <input
                   name="city"
                   value={form.city}
@@ -143,7 +151,8 @@ export default function Donate({ navigate }) {
                   placeholder="Example: Coimbatore"
                   maxLength={100}
                   required
-                />
+                /> 
+                )}
               </label>
 
               <label>
@@ -211,17 +220,19 @@ export default function Donate({ navigate }) {
                 </select>
               </label>
 
+              {!publicDemoMode && (
               <label className="full-width">
                 Additional Notes
                 <textarea
                   name="notes"
                   value={form.notes}
                   onChange={handleChange}
-                  placeholder="Any additional information..."
+                  placeholder="Fictional notes only; no contact details"
                   rows="4"
                   maxLength={500}
                 />
               </label>
+              )}
             </div>
 
             <button
@@ -242,7 +253,7 @@ export default function Donate({ navigate }) {
           <ul>
             <li>Donate clean and usable winter essentials.</li>
             <li>Provide the correct quantity and condition.</li>
-            <li>Enter your actual city and PIN code.</li>
+            <li>Use a demo city and sample PIN code.</li>
             <li>Avoid donating damaged or unusable items.</li>
           </ul>
 

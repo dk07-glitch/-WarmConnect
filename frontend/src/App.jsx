@@ -5,10 +5,11 @@ import Request from "./Request.jsx";
 import Dashboard from "./Dashboard.jsx";
 import Matching from "./Matching.jsx";
 import { cloudMode, getDashboardStats, loadCloudData } from "./storage.js";
-import { hostedMode, getAccessToken, finishSignIn, signIn, signOut } from "./hostedAuth.js";
+import { publicDemoMode } from "./publicDemo.js";
+import About from "./About.jsx";
 import "./App.css";
 
-function Home({ navigate, publicVisitor = false }) {
+function Home({ navigate, showStats = true }) {
   const stats = getDashboardStats();
 
   return (
@@ -70,7 +71,7 @@ function Home({ navigate, publicVisitor = false }) {
         </div>
       </section>
 
-      {!publicVisitor && <section className="stats-strip">
+      {showStats && <section className="stats-strip">
         <div>
           <strong>{stats.totalDonations}</strong>
           <span>Donations Registered</span>
@@ -201,10 +202,6 @@ function Home({ navigate, publicVisitor = false }) {
 }
 
 export default function App() {
-  const [signedIn, setSignedIn] = useState(() => !hostedMode || Boolean(getAccessToken()));
-  const [authReady, setAuthReady] = useState(!hostedMode);
-  const [authError, setAuthError] = useState("");
-  const [loginPage, setLoginPage] = useState(null);
   const [page, setPage] = useState("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [cloudStatus, setCloudStatus] = useState(cloudMode ? "loading" : "ready");
@@ -212,36 +209,7 @@ export default function App() {
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (!hostedMode) return;
-    let active = true;
-    finishSignIn().then(next => {
-      if (!active) return;
-      setSignedIn(Boolean(getAccessToken()));
-      if (next) setPage(next);
-      setAuthReady(true);
-    }).catch(error => {
-      if (!active) return;
-      setAuthError(error.message);
-      setAuthReady(true);
-    });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    if (!hostedMode || !signedIn) return;
-    const id = window.setInterval(() => {
-      if (!getAccessToken()) {
-        setSignedIn(false);
-        setPage("home");
-        setLoginPage(null);
-        setAuthError("Your session expired. Please sign in again.");
-      }
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [signedIn]);
-
-  useEffect(() => {
-    if (!cloudMode || !authReady || !signedIn) return;
+    if (!cloudMode) return;
     let active = true;
     loadCloudData().then(() => {
       if (active) setCloudStatus("ready");
@@ -252,18 +220,15 @@ export default function App() {
       }
     });
     return () => { active = false; };
-  }, [retry, authReady, signedIn]);
+  }, [retry]);
 
   function navigate(nextPage) {
-    if (hostedMode && !signedIn && nextPage !== "home") {
-      setLoginPage(nextPage);
-      setMenuOpen(false);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
-    setLoginPage(null);
     setPage(nextPage);
     setMenuOpen(false);
+    if (publicDemoMode && ["home", "dashboard", "matching"].includes(nextPage)) {
+      setCloudStatus("loading");
+      setRetry(n => n + 1);
+    }
 
     window.scrollTo({
       top: 0,
@@ -271,15 +236,13 @@ export default function App() {
     });
   }
 
-  const login = (next = loginPage || "home", signup = false) => signIn(next, signup).catch(() => setAuthError("Unable to start secure sign-in. Try again."));
-  const publicVisitor = hostedMode && !signedIn;
-
   const navigation = [
     { id: "home", label: "Home" },
     { id: "donate", label: "Donate" },
     { id: "request", label: "Request Support" },
     { id: "matching", label: "Smart Matching" },
     { id: "dashboard", label: "Dashboard" },
+    { id: "about", label: "About" },
   ];
 
   return (
@@ -321,30 +284,16 @@ export default function App() {
 
         <button
           className="btn btn-primary nav-donate"
-          onClick={() => hostedMode ? (signedIn ? signOut() : login("home")) : navigate("donate")}
+          onClick={() => navigate("donate")}
         >
-          {hostedMode ? (signedIn ? "Sign Out" : "Sign In") : "Give Warmth ♡"}
+          Give Warmth ♡
         </button>
       </header>
 
       <main className="main-content">
-        {hostedMode && !authReady && <section className="section"><p role="status">Checking your session…</p></section>}
-        {hostedMode && authError && <section className="section"><div className="alert alert-error" role="alert">{authError}</div></section>}
-        {publicVisitor && authReady && loginPage && <section className="section">
-          <div className="feature-card">
-            <h2>Sign in to continue</h2>
-            <p>Create a free WarmConnect demo account or sign in. Your fictional demo records are private to your account.</p>
-            <div className="hero-buttons">
-              <button className="btn btn-primary" onClick={() => login(loginPage)}>Sign In</button>
-              <button className="btn btn-gold" onClick={() => login(loginPage, true)}>Create Account</button>
-              <button className="text-button" onClick={() => navigate("home")}>Back to Home</button>
-            </div>
-          </div>
-        </section>}
-        {publicVisitor && authReady && !loginPage && <Home navigate={navigate} publicVisitor />}
-        {cloudMode && signedIn && authReady && (
+        {cloudMode && page !== "about" && (
           <section className="section" style={{ paddingTop: "16px", paddingBottom: "16px" }}>
-            <span className="small-tag">{hostedMode ? "AWS hosted demo · use fictional data only · records private to your account" : "Private AWS demo · fictional data only"}</span>
+            <span className="small-tag">{publicDemoMode ? "AWS shared public demo · no login needed · all records are visible to visitors" : "Private AWS demo · fictional data only"}</span>
             {cloudStatus === "loading" && <p role="status">Connecting to AWS…</p>}
             {cloudStatus === "error" && (
               <div className="alert alert-error" role="alert">
@@ -357,7 +306,9 @@ export default function App() {
             )}
           </section>
         )}
-        {cloudStatus === "ready" && signedIn && authReady && <>
+        {page === "about" && <About navigate={navigate} />}
+        {page === "home" && cloudStatus !== "ready" && <Home navigate={navigate} showStats={false} />}
+        {cloudStatus === "ready" && <>
         {page === "home" && (
           <Home navigate={navigate} />
         )}

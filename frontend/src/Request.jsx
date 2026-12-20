@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import { publicDemoMode, DEMO_CITIES } from "./publicDemo.js";
 import { addRequest, ITEMS } from "./storage.js";
 
 const initialForm = {
@@ -44,8 +45,8 @@ export default function Request({ navigate }) {
     setError("");
     setSuccess(null);
 
-    if (!form.organization.trim() || !form.city.trim()) {
-      setError("Please enter the organization name and city.");
+    if ((!publicDemoMode && !form.organization.trim()) || !form.city.trim()) {
+      setError("Please choose a city and enter the organization name if required.");
       return;
     }
 
@@ -119,6 +120,7 @@ export default function Request({ navigate }) {
           <h2>Organization Details</h2>
 
           <p className="muted">
+            {publicDemoMode && "Shared public demo: your fictional entry will be visible to everyone. A demo name is generated automatically. "}
             For NGOs, shelters and community relief organizations.
           </p>
 
@@ -147,17 +149,19 @@ export default function Request({ navigate }) {
 
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
+              {!publicDemoMode && (
               <label>
                 Organization Name *
                 <input
                   name="organization"
                   value={form.organization}
                   onChange={handleChange}
-                  placeholder="Enter organization name"
+                  placeholder="Example: Demo Shelter"
                   maxLength={100}
                   required
                 />
               </label>
+              )}
 
               <label>
                 Organization Type *
@@ -175,6 +179,10 @@ export default function Request({ navigate }) {
 
               <label>
                 City *
+                {publicDemoMode ? <select name="city" value={form.city} onChange={handleChange} required>
+                  <option value="">Choose demo city</option>
+                  {DEMO_CITIES.map(city => <option key={city}>{city}</option>)}
+                </select> : (
                 <input
                   name="city"
                   value={form.city}
@@ -182,7 +190,8 @@ export default function Request({ navigate }) {
                   placeholder="Example: Delhi"
                   maxLength={100}
                   required
-                />
+                /> 
+                )}
               </label>
 
               <label>
@@ -271,17 +280,19 @@ export default function Request({ navigate }) {
                 </select>
               </label>
 
+              {!publicDemoMode && (
               <label className="full-width">
                 Additional Information
                 <textarea
                   name="notes"
                   value={form.notes}
                   onChange={handleChange}
-                  placeholder="Describe your organization's needs..."
+                  placeholder="Fictional needs only; no personal information"
                   rows="4"
                   maxLength={500}
                 />
               </label>
+              )}
             </div>
 
             <button

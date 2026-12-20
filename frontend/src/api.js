@@ -1,12 +1,12 @@
 // Never embed AWS credentials in Vite.
-import { hostedMode, hostedApiUrl, getAccessToken } from "./hostedAuth.js";
-export const cloudMode = hostedMode || (import.meta.env?.DEV === true &&
+import { publicDemoMode, publicApiUrl } from "./publicDemo.js";
+export const cloudMode = publicDemoMode || (import.meta.env?.DEV === true &&
   import.meta.env?.VITE_CLOUD_MODE === "private");
 
 export function createApiClient(base = "http://127.0.0.1:8787", request = fetch, tokenProvider = null) {
   return async function api(path, method = "GET", data) {
     const token = tokenProvider?.();
-    if (tokenProvider && !token) throw new Error("Session expired. Please sign in again.");
+    if (tokenProvider && !token) throw new Error("Demo session unavailable. Please reload.");
     const response = await request(base + path, {
       method,
       headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(data === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -25,4 +25,4 @@ export function createApiClient(base = "http://127.0.0.1:8787", request = fetch,
     return payload.data;
   };
 }
-export const api = hostedMode ? createApiClient(hostedApiUrl, fetch, getAccessToken) : createApiClient();
+export const api = publicDemoMode ? createApiClient(publicApiUrl + "/demo") : createApiClient();

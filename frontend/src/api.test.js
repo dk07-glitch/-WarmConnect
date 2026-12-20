@@ -47,6 +47,6 @@ test("hosted client sends a bearer access token, and does not call API without a
   assert.equal(seen.headers.Authorization, "Bearer test-access-token");
   assert.equal(seen.credentials, "omit");
   seen = null;
-  await assert.rejects(createApiClient("https://example.test", request, () => null)("/dashboard"), /sign in/i);
+  await assert.rejects(createApiClient("https://example.test", request, () => null)("/dashboard"), /session unavailable/i);
   assert.equal(seen, null);
 });
