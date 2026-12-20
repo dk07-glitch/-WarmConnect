@@ -1054,3 +1054,13 @@ tbody tr:hover {
   .about-architecture { gap: 26px; }
   .about-arch-arrow { left: 50%; top: -24px; transform: translateX(-50%) rotate(90deg); }
 }
+
+
+/* Public professional profile links on the team cards */
+.about-member { display: flex; flex-direction: column; align-items: center; }
+.about-member-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; margin-top: auto; padding-top: 20px; }
+.about-profile-link { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #d6e1db; background: #f9fbf9; border-radius: 9px; color: #202d26; padding: 9px 12px; font-size: 13px; font-weight: 700; text-decoration: none; min-height: 44px; transition: background .15s, border-color .15s; }
+.about-profile-link.linkedin { color: #0a66c2; }
+.about-profile-link:hover { background: #edf4ef; border-color: #a5b9ad; }
+.about-profile-link:focus-visible { outline: 3px solid #0a66c2; outline-offset: 3px; }
+.linkedin-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 2px; background: #0a66c2; color: white; font: 800 14px/1 Arial, sans-serif; letter-spacing: -.5px; }
