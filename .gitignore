@@ -1,0 +1,30 @@
+# JavaScript dependencies and build artifacts
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Python dependencies, virtual environments and caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Local databases, credentials and environment settings
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+!.env.*.example
+.aws/
+
+# Editors and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

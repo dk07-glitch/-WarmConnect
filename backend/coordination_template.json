@@ -1,0 +1,296 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "WarmConnect fictional volunteer coordination with four rule-based agents",
+  "Metadata": {
+    "AWSToolsMetrics": {
+      "AWSAgentToolkit": "aws-cloudformation@3"
+    },
+    "com.aws.cloudformation.Context": {
+      "must": [
+        "No access to private relief records",
+        "No Bedrock or generative AI charges",
+        "Public simulation only; certificates not official service proof"
+      ]
+    }
+  },
+  "Parameters": {
+    "ApiId": {
+      "Type": "String",
+      "AllowedPattern": "[a-z0-9]+"
+    },
+    "ReliefTableName": {
+      "Type": "String"
+    }
+  },
+  "Resources": {
+    "CoordinationTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "id",
+            "KeyType": "HASH"
+          }
+        ],
+        "TimeToLiveSpecification": {
+          "AttributeName": "expiresAt",
+          "Enabled": true
+        },
+        "OnDemandThroughput": {
+          "MaxReadRequestUnits": 30,
+          "MaxWriteRequestUnits": 10
+        },
+        "SSESpecification": {
+          "SSEEnabled": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/WarmConnectCoordination",
+        "RetentionInDays": 7
+      }
+    },
+    "Role": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "CoordinationOnly",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "CoordinationTable",
+                      "Arn"
+                    ]
+                  },
+                  "Condition": {
+                    "ForAllValues:StringEquals": {
+                      "dynamodb:LeadingKeys": [
+                        "shared-board-v1"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "dynamodb:Query",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ReliefTableName}"
+                  },
+                  "Condition": {
+                    "ForAllValues:StringEquals": {
+                      "dynamodb:LeadingKeys": [
+                        "public-shared#v1"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/WarmConnectCoordination:*"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Function": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "WarmConnectCoordination",
+        "Runtime": "python3.12",
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "Timeout": 15,
+        "Role": {
+          "Fn::GetAtt": [
+            "Role",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "\"\"\"Cloud adaptation of the team's Intelligent_Matching scoring and allocation.\n\nInput is live DynamoDB records, not local JSON. This calculates a recommendation\nfor one selected donation; it does not reserve or change inventory.\n\"\"\"\nimport json\nimport math\nimport time\nfrom urllib.parse import urlencode\nfrom urllib.request import Request, urlopen\n\nGEOCODING_URL = \"https://geocoding-api.open-meteo.com/v1/search\"\nWEATHER_URL = \"https://api.open-meteo.com/v1/forecast\"\nWEATHER_CACHE = {}\nURGENCY_ORDER = {\"Critical\": 4, \"High\": 3, \"Medium\": 2, \"Low\": 1}\n\n\ndef city_key(city):\n    return \" \".join(str(city).casefold().split())\n\n\ndef fetch_json(url, params):\n    request = Request(url + \"?\" + urlencode(params),\n                      headers={\"User-Agent\": \"WarmConnect-Hackathon/1.0\",\n                               \"Accept\": \"application/json\"})\n    with urlopen(request, timeout=3) as response:\n        return json.loads(response.read(200_000))\n\n\ndef get_city_weather(city):\n    \"\"\"Send only the city name to Open-Meteo; never donor/NGO names or PINs.\"\"\"\n    key = city_key(city)\n    cached = WEATHER_CACHE.get(key)\n    now = time.monotonic()\n    if cached and now - cached[0] < 300:\n        return cached[1]\n    result = {\"source\": \"Open-Meteo\", \"status\": \"unavailable\",\n              \"temperature\": None, \"observedAt\": None}\n    try:\n        geo = fetch_json(GEOCODING_URL, {\"name\": city, \"count\": 10, \"language\": \"en\",\n                                         \"format\": \"json\", \"countryCode\": \"IN\"})\n        locations = geo.get(\"results\", [])\n        location = next((x for x in locations if x.get(\"country_code\") == \"IN\"\n                         and city_key(x.get(\"name\", \"\")) == key), None)\n        if location:\n            weather = fetch_json(WEATHER_URL, {\n                \"latitude\": location[\"latitude\"], \"longitude\": location[\"longitude\"],\n                \"current\": \"temperature_2m\", \"temperature_unit\": \"celsius\", \"timezone\": \"UTC\"})\n            current = weather[\"current\"]\n            temp = float(current[\"temperature_2m\"])\n            observed_at = current[\"time\"]\n            if math.isfinite(temp) and -80 <= temp <= 65 and isinstance(observed_at, str):\n                result = {\"source\": \"Open-Meteo\", \"status\": \"available\",\n                          \"temperature\": temp, \"observedAt\": observed_at}\n    except (OSError, ValueError, KeyError, TypeError, AttributeError):\n        # A provider outage does not prevent matching. Do not fabricate weather.\n        pass\n    if len(WEATHER_CACHE) >= 32:\n        WEATHER_CACHE.pop(next(iter(WEATHER_CACHE)))\n    WEATHER_CACHE[key] = (now, result)\n    return result\n\n\ndef priority_components(urgency, temperature, shortage):\n    # Based on teammate's 50/30/20 scoring. Critical now has explicit support.\n    urgency_points = {\"Critical\": 50, \"High\": 45, \"Medium\": 30, \"Low\": 10}[urgency]\n    weather_points = (0 if temperature is None else\n                      30 if temperature <= 10 else 20 if temperature <= 18\n                      else 10 if temperature <= 25 else 0)\n    shortage_points = 20 if shortage >= 30 else 10 if shortage >= 15 else 5\n    return {\"urgency\": urgency_points, \"weather\": weather_points, \"shortage\": shortage_points}\n\n\ndef recommend(donation, requests, weather_lookup=get_city_weather):\n    eligible = []\n    for request in requests:\n        if (request.get(\"status\") != \"Pending\"\n            or request.get(\"urgency\") not in URGENCY_ORDER\n            or city_key(request.get(\"city\")) != city_key(donation[\"city\"])\n            or request.get(\"item\") != donation[\"item\"]):\n            continue\n        shortage = max(0, int(request[\"requiredQuantity\"]) - int(request[\"availableStock\"]))\n        if shortage:\n            eligible.append((request, shortage))\n\n    weather = (weather_lookup(donation[\"city\"]) if eligible else\n               {\"source\": \"Open-Meteo\", \"status\": \"not_needed\",\n                \"temperature\": None, \"observedAt\": None})\n    candidates = []\n    for request, shortage in eligible:\n        components = priority_components(request[\"urgency\"], weather[\"temperature\"], shortage)\n        candidates.append((request, shortage, components, sum(components.values())))\n    candidates.sort(key=lambda x: (-x[3], -URGENCY_ORDER[x[0][\"urgency\"]],\n                                   -x[1], x[0].get(\"createdAt\", \"\"), x[0][\"id\"]))\n\n    available = int(donation[\"quantity\"])\n    matches = []\n    for request, shortage, components, score in candidates:\n        if available <= 0:\n            break\n        quantity = min(available, shortage)\n        available -= quantity\n        weather_reason = (f'{weather[\"temperature\"]:g}\u00b0C (+{components[\"weather\"]})'\n                          if weather[\"temperature\"] is not None\n                          else \"Weather unavailable (+0; no simulated temperature)\")\n        matches.append({\n            \"id\": f'{donation[\"id\"]}:{request[\"id\"]}', \"requestId\": request[\"id\"],\n            **{k: request[k] for k in (\"organization\", \"organizationType\", \"city\",\n                                     \"pincode\", \"item\", \"urgency\", \"beneficiaries\",\n                                     \"requiredQuantity\", \"availableStock\")},\n            \"shortage\": shortage, \"temperature\": weather[\"temperature\"], \"distance\": None,\n            \"priorityScore\": score, \"scoreComponents\": components,\n            \"recommendedQuantity\": quantity, \"status\": \"Recommended\",\n            \"reason\": (f'Same city and item. {request[\"urgency\"]} urgency '\n                       f'(+{components[\"urgency\"]}); {shortage} unmet items '\n                       f'(+{components[\"shortage\"]}); {weather_reason}.'),\n        })\n    return {\n        \"isDemo\": False, \"source\": \"AWS DynamoDB\", \"weather\": weather,\n        \"donation\": {k: donation[k] for k in (\"id\", \"name\", \"city\", \"pincode\", \"item\", \"quantity\")},\n        \"matches\": matches, \"eligibleRequests\": len(eligible),\n        \"eligibleShortage\": sum(shortage for _, shortage in eligible),\n        \"eligibleCriticalRequests\": sum(request[\"urgency\"] == \"Critical\" for request, _ in eligible),\n        \"recommendationOnly\": True,\n    }\n\n\n\"\"\"Shared validation contract for the hosted demo.\"\"\"\nimport json\nimport re\nimport uuid\nfrom datetime import datetime, timezone\nfrom decimal import Decimal\n\n\nITEMS = (\"Blankets\", \"Jackets\", \"Sweaters\", \"Winter Caps\", \"Socks\", \"Gloves\")\n\ndef json_default(value):\n    if isinstance(value, Decimal):\n        return int(value) if value == value.to_integral_value() else float(value)\n    raise TypeError(\"Unsupported value\")\n\ndef respond(status, data=None, message=\"OK\"):\n    return {\n        \"statusCode\": status,\n        \"headers\": {\n            \"Content-Type\": \"application/json\",\n            \"Cache-Control\": \"no-store\",\n            \"X-Content-Type-Options\": \"nosniff\",\n        },\n        \"body\": json.dumps({\"success\": status < 400, \"message\": message, \"data\": data},\n                           default=json_default),\n    }\n\ndef string(data, key, *, limit=100, optional=False, allowed=None):\n    value = data.get(key, \"\" if optional else None)\n    if not isinstance(value, str):\n        raise ValueError(f\"{key} must be text\")\n    value = value.strip()\n    if (not value and not optional) or len(value) > limit:\n        raise ValueError(f\"{key} must contain valid text (maximum {limit} characters)\")\n    if allowed is not None and value not in allowed:\n        raise ValueError(f\"Invalid {key}\")\n    return value\n\ndef integer(data, key, minimum=1):\n    value = data.get(key)\n    if type(value) is not int or not minimum <= value <= 100000:\n        raise ValueError(f\"{key} must be a whole number from {minimum} to 100000\")\n    return value\n\ndef validate(data, kind):\n    if not isinstance(data, dict):\n        raise ValueError(\"Expected a JSON object\")\n    data = dict(data)\n    for old, new in ((\"organization_type\", \"organizationType\"),\n                     (\"required_quantity\", \"requiredQuantity\"),\n                     (\"available_stock\", \"availableStock\")):\n        if old in data and new not in data:\n            data[new] = data[old]\n    result = {\n        \"id\": str(uuid.uuid4()),\n        \"city\": string(data, \"city\"),\n        \"pincode\": string(data, \"pincode\", limit=6),\n        \"item\": string(data, \"item\", allowed=ITEMS),\n        \"notes\": string(data, \"notes\", optional=True, limit=500),\n        \"status\": \"Pending\",\n        \"createdAt\": datetime.now(timezone.utc).isoformat(),\n    }\n    if not re.fullmatch(r\"[1-9][0-9]{5}\", result[\"pincode\"]):\n        raise ValueError(\"Enter a valid six-digit Indian PIN code\")\n    if kind == \"donation\":\n        result.update(name=string(data, \"name\"), quantity=integer(data, \"quantity\"),\n                      condition=string(data, \"condition\", allowed=(\"New\", \"Like New\", \"Good - Used\")),\n                      delivery=string(data, \"delivery\", allowed=(\"Pickup required\", \"Self drop-off\")))\n    else:\n        result.update(organization=string(data, \"organization\"),\n                      organizationType=string(data, \"organizationType\", allowed=(\n                          \"NGO\", \"Shelter\", \"Community Center\", \"Charitable Trust\")),\n                      beneficiaries=integer(data, \"beneficiaries\"),\n                      requiredQuantity=integer(data, \"requiredQuantity\"),\n                      availableStock=integer(data, \"availableStock\", 0),\n                      urgency=string(data, \"urgency\", allowed=(\"Low\", \"Medium\", \"High\", \"Critical\")))\n        if result[\"availableStock\"] >= result[\"requiredQuantity\"]:\n            raise ValueError(\"Available stock must be less than required quantity\")\n        result[\"shortage\"] = result[\"requiredQuantity\"] - result[\"availableStock\"]\n    return result\n\ndef stats(d, r):\n    return {\n        \"totalDonations\": len(d),\n        \"totalRequests\": len(r),\n        \"totalItems\": sum(x[\"quantity\"] for x in d),\n        \"totalShortage\": sum(x[\"shortage\"] for x in r),\n        \"beneficiaries\": sum(x[\"beneficiaries\"] for x in r),\n        \"criticalRequests\": sum(x[\"urgency\"] == \"Critical\" for x in r),\n        \"organizations\": len({x[\"organization\"].casefold() for x in r}),\n    }\n\n\n\"\"\"Rule-based multi-agent relief coordination. All actions are demonstration-only.\"\"\"\nfrom collections import Counter\nfrom datetime import datetime, timezone\nfrom uuid import uuid4\n\nSKILLS = (\"Packing\", \"Transport\", \"Distribution\", \"Inventory\", \"Communication\")\nSHIFTS = (\"Morning\", \"Afternoon\", \"Evening\")\nMAX_VOLUNTEERS = 50\nMAX_ASSIGNMENTS = 100\nCOORD_TTL = 7 * 24 * 60 * 60\n\ndef iso_now():\n    return datetime.now(timezone.utc).isoformat()\n\ndef active_workload(assignments):\n    return Counter(a[\"volunteerId\"] for a in assignments if a[\"status\"] == \"Assigned\")\n\ndef choose_volunteer(volunteers, assignments, city, skill, shift):\n    \"\"\"Volunteer Agent: hard skill/location/availability/capacity filters, then fair workload ranking.\"\"\"\n    workload = active_workload(assignments)\n    completed = Counter(a[\"volunteerId\"] for a in assignments if a[\"status\"] == \"Completed\")\n    candidates = [v for v in volunteers if v[\"city\"] == city and skill in v[\"skills\"]\n                  and shift in v[\"availability\"] and workload[v[\"id\"]] < int(v[\"capacity\"])]\n    candidates.sort(key=lambda v: (workload[v[\"id\"]] / int(v[\"capacity\"]),\n                                  workload[v[\"id\"]], completed[v[\"id\"]], v[\"createdAt\"], v[\"id\"]))\n    return candidates[0] if candidates else None, len(candidates)\n\ndef remaining_donations(donations, assignments):\n    reserved = Counter()\n    for a in assignments:\n        reserved[a[\"donationId\"]] += int(a[\"quantity\"])\n    return [{**d, \"remainingQuantity\": max(0, int(d[\"quantity\"]) - reserved[d[\"id\"]])} for d in donations]\n\ndef remaining_requests(requests, assignments):\n    planned = Counter()\n    for a in assignments:\n        planned[a[\"requestId\"]] += int(a[\"quantity\"])\n    return [{**r, \"availableStock\": min(int(r[\"requiredQuantity\"]), int(r[\"availableStock\"]) + planned[r[\"id\"]])} for r in requests]\n\ndef coordinate(donation_id, skill, shift, donations, requests, volunteers, assignments, now, matcher):\n    \"\"\"Agents share deterministic structured outputs; only supervisor commits a plan.\"\"\"\n    available = next((d for d in remaining_donations(donations, assignments)\n                      if d[\"id\"] == donation_id and d[\"status\"] == \"Pending\"), None)\n    if available is None:\n        raise ValueError(\"Donation not found or no longer active\")\n    remaining = available[\"remainingQuantity\"]\n    trace = [{\"agent\": \"Supply Agent\", \"status\": \"Ready\" if remaining else \"No remaining stock\",\n              \"detail\": f\"{remaining} {available['item']} remain for demo coordination in {available['city']}.\"}]\n    if remaining < 1:\n        trace.extend([{\"agent\":\"Needs & Weather Agent\",\"status\":\"Skipped\",\"detail\":\"No remaining donation quantity.\"},\n                      {\"agent\":\"Volunteer Agent\",\"status\":\"Skipped\",\"detail\":\"No relief task needs assignment.\"},\n                      {\"agent\":\"Coordination Supervisor\",\"status\":\"No assignment\",\"detail\":\"Existing simulated allocations are preserved.\"}])\n        return {\"assignments\": [], \"trace\": trace, \"message\": \"Donation already fully coordinated.\"}\n    match = matcher({**available, \"quantity\": remaining}, remaining_requests(requests, assignments))\n    weather = match[\"weather\"]\n    trace.append({\"agent\": \"Needs & Weather Agent\", \"status\": \"Ranked\",\n                  \"detail\": f\"{match['eligibleRequests']} eligible same-city/item requests, ranked by urgency, shortage and weather.\",\n                  \"weather\": weather})\n    planned = []\n    eligible_count = 0\n    for candidate in match[\"matches\"]:\n        if len(assignments) + len(planned) >= MAX_ASSIGNMENTS or len(planned) >= 5:\n            break\n        volunteer, eligible_count = choose_volunteer(volunteers, assignments + planned, available[\"city\"], skill, shift)\n        if volunteer is None:\n            break\n        workload = active_workload(assignments + planned)[volunteer[\"id\"]]\n        aid = str(uuid4())\n        planned.append({\n            \"id\": aid, \"donationId\": donation_id, \"requestId\": candidate[\"requestId\"],\n            \"volunteerId\": volunteer[\"id\"], \"volunteerName\": volunteer[\"name\"],\n            \"organization\": candidate[\"organization\"], \"city\": available[\"city\"],\n            \"item\": available[\"item\"], \"quantity\": int(candidate[\"recommendedQuantity\"]),\n            \"activity\": skill, \"shift\": shift, \"status\": \"Assigned\", \"createdAt\": iso_now(),\n            \"expiresAt\": now + COORD_TTL, \"priorityScore\": int(candidate[\"priorityScore\"]),\n            \"urgency\": candidate[\"urgency\"], \"workloadBefore\": workload,\n            \"capacity\": int(volunteer[\"capacity\"]),\n            \"reason\": f\"Same city, {skill} skill, {shift.lower()} availability; workload {workload}/{int(volunteer['capacity'])}.\",\n        })\n    trace.append({\"agent\":\"Volunteer Agent\",\"status\":\"Matched\" if planned else \"No eligible volunteer\",\n                  \"detail\": f\"{len(planned)} assignments selected using required skill, shift, city and lowest relative workload.\" if planned else\n                  f\"No available {skill.lower()} volunteer with spare capacity in {available['city']} for the {shift.lower()} shift.\" if match[\"matches\"] else \"No eligible relief request.\"})\n    trace.append({\"agent\":\"Coordination Supervisor\",\"status\":\"Assigned\" if planned else \"No assignment\",\n                  \"detail\":f\"{len(planned)} simulated tasks created; duplicate allocation and capacity limits checked.\" if planned else \"No simulated stock or volunteer capacity changed.\"})\n    message = f\"{len(planned)} volunteer task(s) assigned automatically.\" if planned else (\n        \"No eligible NGO request for remaining donation.\" if not match[\"matches\"] else\n        \"No eligible volunteer. Register a volunteer with the required skill, city and shift or try another shift.\")\n    return {\"assignments\": planned, \"trace\": trace, \"message\": message}\n\ndef complete_assignment(assignment):\n    if assignment[\"status\"] == \"Completed\":\n        return assignment\n    return {**assignment, \"status\": \"Completed\", \"completedAt\": iso_now(),\n            \"certificateId\": \"WC-DEMO-\" + assignment[\"id\"].replace(\"-\", \"\")[:12].upper()}\n\n\n\"\"\"AWS API for the shared fictional volunteer coordination board.\"\"\"\nimport os\nimport json\nimport base64\nimport time\nimport uuid\nfrom decimal import Decimal\nimport boto3\nfrom boto3.dynamodb.conditions import Key\nfrom botocore.exceptions import ClientError\n\nDEMO_CITIES = frozenset((\"Agra\",\"Ahmedabad\",\"Amritsar\",\"Bengaluru\",\"Chandigarh\",\"Chennai\",\"Coimbatore\",\"Dehradun\",\"Delhi\",\"Erode\",\"Hyderabad\",\"Jaipur\",\"Jammu\",\"Kolkata\",\"Leh\",\"Lucknow\",\"Madurai\",\"Manali\",\"Mumbai\",\"Mysuru\",\"Ooty\",\"Patna\",\"Pune\",\"Salem\",\"Shimla\",\"Srinagar\",\"Tiruchirappalli\",\"Tiruvannamalai\",\"Tiruppur\",\"Varanasi\",\"Vellore\"))\nddb = boto3.resource(\"dynamodb\")\nboard_table = ddb.Table(os.environ[\"COORDINATION_TABLE\"])\nrelief_table = ddb.Table(os.environ[\"RELIEF_TABLE\"])\nBOARD_ID = \"shared-board-v1\"\n\ndef read_board(now):\n    item = board_table.get_item(Key={\"id\": BOARD_ID}, ConsistentRead=True).get(\"Item\")\n    version = int(item[\"version\"]) if item else None\n    state = item or {\"id\": BOARD_ID, \"volunteers\": [], \"assignments\": [], \"lastPlan\": None}\n    state[\"volunteers\"] = [v for v in state.get(\"volunteers\", []) if int(v.get(\"expiresAt\", 0)) > now]\n    state[\"assignments\"] = [a for a in state.get(\"assignments\", []) if int(a.get(\"expiresAt\", 0)) > now]\n    if state.get(\"lastPlan\") and int(state[\"lastPlan\"].get(\"expiresAt\", 0)) <= now:\n        state[\"lastPlan\"] = None\n    return state, version\n\ndef write_board(state, version, now):\n    state[\"version\"] = (version or 0) + 1\n    state[\"expiresAt\"] = now + COORD_TTL\n    # DynamoDB disallows float. Convert weather values to Decimal.\n    item = json.loads(json.dumps(state, default=json_default), parse_float=Decimal)\n    kwargs = {\"Item\": item}\n    if version is None:\n        kwargs[\"ConditionExpression\"] = \"attribute_not_exists(id)\"\n    else:\n        kwargs[\"ConditionExpression\"] = \"#v = :v\"\n        kwargs[\"ExpressionAttributeNames\"] = {\"#v\": \"version\"}\n        kwargs[\"ExpressionAttributeValues\"] = {\":v\": version}\n    board_table.put_item(**kwargs)\n\ndef relief_data(now):\n    args = {\"KeyConditionExpression\": Key(\"owner\").eq(\"public-shared#v1\"), \"ConsistentRead\": True, \"Limit\": 100}\n    donations, requests = [], []\n    for _ in range(6):\n        page = relief_table.query(**args)\n        for item in page.get(\"Items\", []):\n            if int(item.get(\"expiresAt\", 0)) <= now:\n                continue\n            # Only existing fictional donation/request records are consumed.\n            if item.get(\"kind\") == \"donation\": donations.append(item)\n            elif item.get(\"kind\") == \"request\": requests.append(item)\n        key = page.get(\"LastEvaluatedKey\")\n        if not key: break\n        args[\"ExclusiveStartKey\"] = key\n    return donations, requests\n\ndef board_view(state, donations):\n    assignments = state[\"assignments\"]\n    workload = active_workload(assignments)\n    return {\"volunteers\": [{**v, \"workload\": workload[v[\"id\"]],\n                            \"completed\": sum(a[\"volunteerId\"] == v[\"id\"] and a[\"status\"] == \"Completed\" for a in assignments)}\n                          for v in state[\"volunteers\"]],\n            \"assignments\": sorted(assignments, key=lambda a:a[\"createdAt\"], reverse=True),\n            \"donations\": [{k:d[k] for k in (\"id\",\"name\",\"city\",\"item\",\"quantity\",\"remainingQuantity\")}\n                          for d in remaining_donations(donations, assignments) if d[\"status\"]==\"Pending\"],\n            \"lastPlan\": state.get(\"lastPlan\"), \"mode\": \"rule-based multi-agent demo\"}\n\ndef selected_values(data, key, choices):\n    value = data.get(key)\n    if not isinstance(value, list) or not value or len(value) > len(choices) or any(not isinstance(x, str) or x not in choices for x in value):\n        raise ValueError(f\"Select at least one valid {key}\")\n    return list(dict.fromkeys(value))\n\ndef payload_of(event):\n    raw = event.get(\"body\") or \"\"\n    if event.get(\"isBase64Encoded\"): raw = base64.b64decode(raw, validate=True).decode(\"utf-8\")\n    if not isinstance(raw, str) or len(raw) > 8000: raise ValueError(\"Invalid request body\")\n    payload = json.loads(raw)\n    if not isinstance(payload, dict): raise ValueError(\"Request must be an object\")\n    return payload\n\ndef handler(event, context):\n    method = event.get(\"requestContext\", {}).get(\"http\", {}).get(\"method\")\n    path = event.get(\"rawPath\", \"\")\n    try:\n        if (method, path) not in {(\"GET\",\"/demo/coordination\"), (\"POST\",\"/demo/coordination/volunteers\"),\n                                   (\"POST\",\"/demo/coordination/assign\"), (\"POST\",\"/demo/coordination/complete\")}:\n            return respond(404, message=\"Route not found\")\n        now = int(time.time())\n        state, version = read_board(now)\n        donations, requests = relief_data(now)\n        if method == \"GET\": return respond(200, board_view(state, donations))\n        data = payload_of(event)\n        if path.endswith(\"/volunteers\"):\n            if len(state[\"volunteers\"]) >= MAX_VOLUNTEERS: return respond(409, message=\"Demo volunteer board is full.\")\n            capacity = data.get(\"capacity\")\n            if type(capacity) is not int or not 1 <= capacity <= 3: raise ValueError(\"Capacity must be 1\u20133 active tasks\")\n            vid = str(uuid.uuid4())\n            volunteer = {\"id\": vid, \"name\": \"Demo Volunteer \" + vid[:8].upper(),\n                         \"city\": string(data,\"city\",allowed=DEMO_CITIES), \"skills\": selected_values(data,\"skills\",SKILLS),\n                         \"availability\": selected_values(data,\"availability\",SHIFTS), \"capacity\":capacity,\n                         \"createdAt\":iso_now(), \"expiresAt\":now+COORD_TTL}\n            state[\"volunteers\"].append(volunteer)\n            write_board(state,version,now)\n            return respond(201, {\"volunteer\":volunteer,\"board\":board_view(state,donations)}, \"Demo volunteer registered.\")\n        if path.endswith(\"/assign\"):\n            if len(state[\"assignments\"]) >= MAX_ASSIGNMENTS: return respond(409, message=\"Demo assignment board is full.\")\n            plan = coordinate(string(data,\"donationId\",limit=100), string(data,\"skill\",allowed=SKILLS),\n                              string(data,\"shift\",allowed=SHIFTS), donations,requests,state[\"volunteers\"],\n                              state[\"assignments\"],now,recommend)\n            state[\"assignments\"].extend(plan[\"assignments\"])\n            state[\"lastPlan\"] = {**plan, \"createdAt\":iso_now(), \"expiresAt\":now+COORD_TTL}\n            write_board(state,version,now)\n            return respond(200, {\"plan\":plan,\"board\":board_view(state,donations)},plan[\"message\"])\n        aid = string(data,\"assignmentId\",limit=100)\n        index = next((i for i,a in enumerate(state[\"assignments\"]) if a[\"id\"]==aid), None)\n        if index is None: return respond(404,message=\"Demo assignment not found or expired\")\n        original = state[\"assignments\"][index]\n        completed = complete_assignment(original)\n        if original[\"status\"] != \"Completed\":\n            state[\"assignments\"][index] = completed\n            write_board(state,version,now)\n        return respond(200, {\"assignment\":completed,\"board\":board_view(state,donations)}, \"Demo activity completed.\")\n    except (ValueError, TypeError, UnicodeError) as exc:\n        return respond(400,message=str(exc))\n    except ClientError as exc:\n        if exc.response.get(\"Error\",{}).get(\"Code\") == \"ConditionalCheckFailedException\":\n            return respond(409,message=\"Another visitor changed the board. Refresh and try again.\")\n        return respond(503,message=\"AWS data service is temporarily unavailable. Retry shortly.\")\n    except Exception:\n        return respond(500,message=\"Coordination service error\")\n"
+        },
+        "Environment": {
+          "Variables": {
+            "COORDINATION_TABLE": {
+              "Ref": "CoordinationTable"
+            },
+            "RELIEF_TABLE": {
+              "Ref": "ReliefTableName"
+            }
+          }
+        }
+      },
+      "DependsOn": "Logs"
+    },
+    "Integration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ApiId"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::GetAtt": [
+            "Function",
+            "Arn"
+          ]
+        },
+        "PayloadFormatVersion": "2.0",
+        "IntegrationMethod": "POST",
+        "TimeoutInMillis": 15000
+      }
+    },
+    "Permission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "Function"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/*/*/demo/coordination*"
+        }
+      }
+    },
+    "BoardRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ApiId"
+        },
+        "RouteKey": "GET /demo/coordination",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "RegisterVolunteerRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ApiId"
+        },
+        "RouteKey": "POST /demo/coordination/volunteers",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "AssignRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ApiId"
+        },
+        "RouteKey": "POST /demo/coordination/assign",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "CompleteRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ApiId"
+        },
+        "RouteKey": "POST /demo/coordination/complete",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Join": [
+            "",
+            [
+              "integrations/",
+              {
+                "Ref": "Integration"
+              }
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "CoordinationTable": {
+      "Value": {
+        "Ref": "CoordinationTable"
+      }
+    },
+    "FunctionName": {
+      "Value": {
+        "Ref": "Function"
+      }
+    }
+  }
+}
