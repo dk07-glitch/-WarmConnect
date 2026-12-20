@@ -143,9 +143,9 @@ function Home({ navigate }) {
             <h3>Intelligent Matching</h3>
 
             <p>
-              Explore donation recommendations based on
-              weather, resource shortages, urgency
-              and distance using our demonstration module.
+              {cloudMode
+                ? "Generate AWS recommendations using registered donations, NGO shortages, urgency, location and current weather."
+                : "Explore simulated recommendations based on weather, shortages, urgency and location."}
             </p>
 
             <button
@@ -157,7 +157,7 @@ function Home({ navigate }) {
 
             <div style={{ marginTop: "12px" }}>
               <span className="small-tag">
-                Demo Mode
+                {cloudMode ? "Live AWS Mode" : "Demo Mode"}
               </span>
             </div>
           </article>

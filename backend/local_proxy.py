@@ -20,7 +20,7 @@ session = boto3.Session(profile_name=args.profile, region_name="ap-south-1")
 transport = URLLib3Session(timeout=15)
 origin = "http://localhost:5173"
 routes = {"/health": {"GET"}, "/dashboard": {"GET"},
-          "/requests": {"GET", "POST"}, "/donations": {"GET", "POST"}}
+          "/requests": {"GET", "POST"}, "/donations": {"GET", "POST"}, "/match": {"POST"}}
 
 
 class Proxy(BaseHTTPRequestHandler):
@@ -71,7 +71,8 @@ class Proxy(BaseHTTPRequestHandler):
             SigV4Auth(credentials.get_frozen_credentials(), "execute-api", "ap-south-1").add_auth(request)
             response = transport.send(request.prepare())
             self.send_json(response.status_code, "", response.content)
-        except Exception:
+        except Exception as exc:
+            print("WarmConnect proxy error:", type(exc).__name__)
             self.send_json(502, "AWS request failed. Verify AWS login and profile.")
 
     do_GET = do_POST = forward

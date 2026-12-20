@@ -91,7 +91,7 @@ export function getMatchingSummary(data = matchingData) {
     0
   );
 
-  const totalShortage = matches.reduce(
+  const totalShortage = data.eligibleShortage ?? matches.reduce(
     (sum, match) => sum + match.shortage,
     0
   );
@@ -113,7 +113,7 @@ export function getMatchingSummary(data = matchingData) {
       0,
       ...matches.map((match) => match.priorityScore)
     ),
-    criticalRequests: matches.filter(
+    criticalRequests: data.eligibleCriticalRequests ?? matches.filter(
       (match) => match.urgency === "Critical"
     ).length,
   };

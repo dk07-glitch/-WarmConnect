@@ -4,6 +4,7 @@ import os
 import sys
 import types
 import unittest
+from unittest.mock import patch
 
 
 class Table:
@@ -80,7 +81,23 @@ class ApiTests(unittest.TestCase):
             body[old] = body.pop(new)
         self.assertEqual(self.call("POST", "/api/ngo-requests/", body)[0], 201)
     def test_unknown_route(self):
-        self.assertEqual(self.call("GET", "/match")[0], 404)
+        self.assertEqual(self.call("GET", "/match")[0], 405)
+    def test_match_route(self):
+        _, d = self.call("POST", "/donations", self.donation)
+        self.call("POST", "/requests", self.request)
+        original = api.recommend
+        with patch("aws_handler.recommend", wraps=original) as mocked:
+            # Avoid real network during local test.
+            mocked.side_effect = lambda donation, requests: original(
+                donation, requests, lambda city: {"temperature": 8, "status": "available", "source": "Open-Meteo", "observedAt": "test"})
+            status, response = self.call("POST", "/match", {"donationId": d["data"]["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(response["data"]["matches"][0]["recommendedQuantity"], 10)
+        self.assertEqual(response["data"]["eligibleShortage"], 17)
+        self.assertEqual(len(tables["donations"].items), 1)
+        self.assertEqual(tables["donations"].items[0]["quantity"], 10)
+        self.assertEqual(self.call("POST", "/match", {"donationId":"missing"})[0], 404)
+
     def test_bad_json(self):
         response = api.handler({"httpMethod":"POST", "path":"/donations", "body":"{"}, None)
         self.assertEqual(response["statusCode"], 400)

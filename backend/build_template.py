@@ -3,11 +3,18 @@ from pathlib import Path
 import json
 
 HERE = Path(__file__).resolve().parent
+def bundled_handler():
+    # CloudFormation inline ZipFile creates index.py; bundle our pure matching
+    # module and existing handler in one file without external runtime packages.
+    engine = (HERE / "matching_engine.py").read_text()
+    handler = (HERE / "aws_handler.py").read_text()
+    handler = handler.replace("from matching_engine import recommend\n", "")
+    return engine + "\n\n" + handler
 def ref(name): return {"Ref": name}
 def att(name, attr): return {"Fn::GetAtt": [name, attr]}
 def sub(value): return {"Fn::Sub": value}
 def table(name):
-    return {"Type": "AWS::DynamoDB::Table", "Properties": {
+    return {"Type": "AWS::DynamoDB::Table", "DeletionPolicy":"Retain", "UpdateReplacePolicy":"Retain", "Properties": {
         "TableName": name, "BillingMode": "PAY_PER_REQUEST",
         "AttributeDefinitions": [{"AttributeName": "id", "AttributeType": "S"}],
         "KeySchema": [{"AttributeName": "id", "KeyType": "HASH"}],
@@ -32,7 +39,7 @@ r = {
     "BackendFunction": {"Type":"AWS::Lambda::Function","DependsOn":"LambdaLogs","Properties":{
         "FunctionName":"WarmConnectBackend","Description":"Private WarmConnect relief prototype API",
         "Runtime":"python3.12","Handler":"index.handler","MemorySize":256,"Timeout":15,
-        "Role":att("BackendRole","Arn"),"Code":{"ZipFile":(HERE/"aws_handler.py").read_text()},
+        "Role":att("BackendRole","Arn"),"Code":{"ZipFile":bundled_handler()},
         "Environment":{"Variables":{"DONATIONS_TABLE":ref("DonationsTable"),"REQUESTS_TABLE":ref("RequestsTable")}}
     }},
     "HttpApi":{"Type":"AWS::ApiGatewayV2::Api","Properties":{
@@ -58,12 +65,27 @@ r = {
     }}
 }
 for name, route in {"Health":"GET /health","DonationList":"GET /donations","DonationCreate":"POST /donations",
-                    "RequestList":"GET /requests","RequestCreate":"POST /requests","Dashboard":"GET /dashboard"}.items():
+                    "RequestList":"GET /requests","RequestCreate":"POST /requests","Dashboard":"GET /dashboard","Matching":"POST /match"}.items():
     r[name+"Route"]={"Type":"AWS::ApiGatewayV2::Route","Properties":{
         "ApiId":ref("HttpApi"),"RouteKey":route,"AuthorizationType":"AWS_IAM",
         "Target":{"Fn::Join":["",["integrations/",ref("Integration")]]}
     }}
-template = {"AWSTemplateFormatVersion":"2010-09-09","Description":"WarmConnect IAM-restricted demo stack",
+for key in ("DonationsTable", "RequestsTable"):
+    r[key]["Metadata"] = {"com.aws.cloudformation.Context": {
+        "why":"Existing live relief records; reuse instead of local JSON",
+        "must":["Keep table identity and string id key; retain on deletion or replacement"], "mutable":"change-with-constraints"}}
+r["BackendFunction"]["Metadata"] = {"com.aws.cloudformation.Context": {
+    "why":"AWS Lambda computes read-only recommendations using live DynamoDB records and city-level Open-Meteo weather",
+    "must":["Keep the original donation/request/dashboard API contracts", "Never reserve or write records via matching", "No PII sent to weather provider"]}}
+r["MatchingRoute"]["Metadata"] = {"com.aws.cloudformation.Context": {
+    "why":"Compute recommendations for one selected donation from existing data",
+    "must":["Require AWS_IAM authentication", "Use the existing Lambda integration"]}}
+template = {"AWSTemplateFormatVersion":"2010-09-09",
+            "Description":"WarmConnect donation, request and smart matching prototype; IAM-restricted with DynamoDB storage",
+            "Metadata":{"AWSToolsMetrics":{"AWSAgentToolkit":"aws-cloudformation@3"},
+                        "com.aws.cloudformation.Context":{"arch":"IAM HTTP API -> Lambda -> DynamoDB; weather from Open-Meteo",
+                        "must":["No anonymous data routes", "Preserve existing table names and API URL"],
+                        "ref":[{"at":"README.md","has":"Architecture, test flow, data safety"}]}},
             "Resources":r,"Outputs":{
                 "ApiUrl":{"Value":att("HttpApi","ApiEndpoint")},
                 "FunctionName":{"Value":ref("BackendFunction")},

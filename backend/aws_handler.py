@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import boto3
 from botocore.exceptions import ClientError
+from matching_engine import recommend
 
 ITEMS = ("Blankets", "Jackets", "Sweaters", "Winter Caps", "Socks", "Gloves")
 ddb = boto3.resource("dynamodb")
@@ -137,6 +138,24 @@ def handler(event, context):
         if path == "/dashboard" and method == "GET":
             d, r = all_records(donations), all_records(requests)
             return respond(200, {"stats": stats(d, r), "donations": d, "requests": r})
+        if path == "/match":
+            if method != "POST":
+                return respond(405, message="Method not allowed")
+            raw = event.get("body") or ""
+            if event.get("isBase64Encoded"):
+                raw = base64.b64decode(raw, validate=True).decode("utf-8")
+            if not isinstance(raw, str) or len(raw) > 12000:
+                return respond(413, message="Request body too large")
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                return respond(400, message="Expected a JSON object")
+            donation_id = string(payload, "donationId", limit=100)
+            donation = next((d for d in all_records(donations)
+                             if d.get("id") == donation_id and d.get("status") == "Pending"
+                             and d.get("quantity", 0) > 0), None)
+            if not donation:
+                return respond(404, message="Available donation not found")
+            return respond(200, recommend(donation, all_records(requests)))
         if path in ("/donations", "/requests"):
             table = donations if path == "/donations" else requests
             if method == "GET":

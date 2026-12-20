@@ -1,5 +1,7 @@
 
 import { useState } from "react";
+import { api, cloudMode } from "./api.js";
+import { getDonations } from "./storage.js";
 import {
   getMatchingData,
   getMatchingSummary,
@@ -7,10 +9,78 @@ import {
 import "./Matching.css";
 
 export default function Matching({ navigate }) {
+  if (!cloudMode) return <MatchingResults data={getMatchingData()} navigate={navigate} />;
+  return <CloudMatching navigate={navigate} />;
+}
+
+function CloudMatching({ navigate }) {
+  const donations = getDonations().filter((d) => d.status === "Pending" && d.quantity > 0);
+  const [selected, setSelected] = useState(donations[0]?.id || "");
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function findMatches() {
+    if (!selected || loading) return;
+    setLoading(true);
+    setError("");
+    setData(null);
+    try {
+      setData(await api("/match", "POST", { donationId: selected }));
+    } catch (err) {
+      setError(err.message || "Unable to load recommendations.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div>
+      <section className="matching-page" style={{ paddingBottom: 0 }}>
+        <div className="matching-donation-panel">
+          <div className="matching-panel-heading">
+            <div>
+              <h2>Find AWS matching recommendations</h2>
+              <p>Choose a registered donation. Lambda evaluates live DynamoDB requests.</p>
+            </div>
+            <span className="matching-tag">Live cloud data</span>
+          </div>
+          {donations.length ? (
+            <div className="matching-filters">
+              <label>
+                Donation
+                <select value={selected} disabled={loading} onChange={(e) => {
+                  setSelected(e.target.value);
+                  setData(null);
+                  setError("");
+                }}>
+                  {donations.map((d) => (
+                    <option key={d.id} value={d.id}>{d.item} · {d.quantity} · {d.city} · {d.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button className="btn btn-primary" onClick={findMatches} disabled={loading || !selected}>
+                {loading ? "Checking AWS and weather…" : "Find Recommendations"}
+              </button>
+            </div>
+          ) : (
+            <div className="matching-empty">
+              <h3>No available donations</h3>
+              <button className="btn btn-primary" onClick={() => navigate("donate")}>Register Donation</button>
+            </div>
+          )}
+          {error && <div className="alert alert-error" role="alert">{error}</div>}
+        </div>
+      </section>
+      {data && <MatchingResults key={data.donation.id} data={data} navigate={navigate} />}
+    </div>
+  );
+}
+
+function MatchingResults({ data, navigate }) {
   const [urgencyFilter, setUrgencyFilter] = useState("All");
   const [sortBy, setSortBy] = useState("priority");
 
-  const data = getMatchingData();
   const summary = getMatchingSummary(data);
 
   const filteredMatches = data.matches
@@ -29,7 +99,7 @@ export default function Matching({ navigate }) {
       }
 
       if (sortBy === "temperature") {
-        return a.temperature - b.temperature;
+        return (a.temperature ?? Infinity) - (b.temperature ?? Infinity);
       }
 
       return b.priorityScore - a.priorityScore;
@@ -38,7 +108,7 @@ export default function Matching({ navigate }) {
   const metrics = [
     {
       icon: "🏠",
-      label: "Matched Organizations",
+      label: data.isDemo ? "Matched Organizations" : "Matched Requests",
       value: summary.totalMatches,
     },
     {
@@ -53,7 +123,7 @@ export default function Matching({ navigate }) {
     },
     {
       icon: "📋",
-      label: "Remaining Shortage",
+      label: data.isDemo ? "Remaining Shortage" : "Eligible Remaining Shortage",
       value: summary.remainingShortage,
     },
     {
@@ -79,16 +149,16 @@ export default function Matching({ navigate }) {
       : 0;
 
   function getPriorityLabel(score) {
-    if (score >= 90) return "Very High Priority";
-    if (score >= 75) return "High Priority";
-    if (score >= 50) return "Moderate Priority";
+    if (score >= 80) return "Very High Priority";
+    if (score >= 60) return "High Priority";
+    if (score >= 40) return "Moderate Priority";
     return "Low Priority";
   }
 
   function getPriorityClass(score) {
-    if (score >= 90) return "priority-critical";
-    if (score >= 75) return "priority-high";
-    if (score >= 50) return "priority-medium";
+    if (score >= 80) return "priority-critical";
+    if (score >= 60) return "priority-high";
+    if (score >= 40) return "priority-medium";
     return "priority-low";
   }
 
@@ -133,6 +203,23 @@ export default function Matching({ navigate }) {
               priority scores and allocation data.
               Live matching will be enabled after
               backend integration.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!data.isDemo && (
+        <div className="matching-demo-banner">
+          <span className="matching-demo-icon">☁️</span>
+          <div>
+            <strong>Live AWS recommendations</strong>
+            <p>Based on pending requests with the same item and city.
+              {data.weather?.status === "available"
+                ? ` Current model weather: ${data.weather.temperature}°C (UTC ${data.weather.observedAt}).`
+                : data.weather?.status === "not_needed"
+                  ? " No eligible requests; weather lookup not needed."
+                  : " Weather unavailable; no weather points were added."}
+              {" "}Weather data: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.
             </p>
           </div>
         </div>
@@ -289,9 +376,7 @@ export default function Matching({ navigate }) {
                 Highest Priority
               </option>
 
-              <option value="distance">
-                Nearest Location
-              </option>
+              {data.isDemo && <option value="distance">Nearest Location</option>}
 
               <option value="shortage">
                 Highest Shortage
@@ -324,7 +409,7 @@ export default function Matching({ navigate }) {
           <h3>No matching organizations found</h3>
 
           <p>
-            Try selecting another urgency level.
+{data.isDemo || data.matches.length ? "Try selecting another urgency level." : "No pending requests for this item in the selected city."}
           </p>
 
           <button
@@ -424,15 +509,15 @@ export default function Matching({ navigate }) {
                     <span>🌡️ Temperature</span>
 
                     <strong>
-                      {match.temperature}°C
+                      {match.temperature == null ? "Unavailable" : `${match.temperature}°C`}
                     </strong>
                   </div>
 
                   <div>
-                    <span>📍 Distance</span>
+                    <span>{data.isDemo ? "📍 Distance" : "📍 Location match"}</span>
 
                     <strong>
-                      {match.distance} km
+                      {data.isDemo ? `${match.distance} km` : "Same city"}
                     </strong>
                   </div>
 
@@ -533,7 +618,7 @@ export default function Matching({ navigate }) {
         <h2>How Smart Matching Works</h2>
 
         <p>
-          The planned matching engine evaluates
+          The matching engine evaluates
           multiple factors to recommend suitable
           relief organizations.
         </p>
@@ -574,8 +659,7 @@ export default function Matching({ navigate }) {
             <h3>Location & Distance</h3>
 
             <p>
-              Nearby organizations may reduce
-              transportation requirements.
+              {data.isDemo ? "Nearby organizations may reduce transportation requirements." : "Only same-city requests are eligible. Exact distances are not calculated."}
             </p>
           </div>
         </div>
@@ -584,8 +668,10 @@ export default function Matching({ navigate }) {
           Recommendations are decision-support
           results only. No donation is reserved,
           dispatched or delivered through this page.
+          {!data.isDemo && " Recommendations are independent per selected donation; they can overlap until a coordinator confirms a real allocation."}
         </p>
       </div>
     </section>
   );
 }
+
