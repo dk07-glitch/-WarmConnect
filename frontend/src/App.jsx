@@ -7,6 +7,7 @@ import Matching from "./Matching.jsx";
 import { cloudMode, getDashboardStats, loadCloudData } from "./storage.js";
 import { publicDemoMode } from "./publicDemo.js";
 import About from "./About.jsx";
+import { Volunteers, Coordination } from "./Coordination.jsx";
 import "./App.css";
 
 function Home({ navigate, showStats = true }) {
@@ -105,7 +106,7 @@ function Home({ navigate, showStats = true }) {
           </p>
         </div>
 
-        <div className="feature-grid">
+        <div className={`feature-grid ${publicDemoMode ? "expanded-feature-grid" : ""}`}>
           <article className="feature-card">
             <div className="feature-icon">🎁</div>
             <h3>Donate Essentials</h3>
@@ -180,6 +181,10 @@ function Home({ navigate, showStats = true }) {
               View dashboard →
             </button>
           </article>
+          {publicDemoMode && <>
+            <article className="feature-card"><div className="feature-icon">🤝</div><h3>Volunteer Network</h3><p>Register skills, availability and capacity for automatically assigned relief activities.</p><button className="text-button" onClick={()=>navigate("volunteers")}>Register volunteer →</button></article>
+            <article className="feature-card"><div className="feature-icon">🧩</div><h3>Multi-Agent Coordination</h3><p>Rule-based agents coordinate donations, NGO needs, volunteer tasks and sample completion certificates.</p><button className="text-button" onClick={()=>navigate("coordination")}>Open AI coordination →</button></article>
+          </>}
         </div>
       </section>
 
@@ -242,6 +247,7 @@ export default function App() {
     { id: "request", label: "Request Support" },
     { id: "matching", label: "Smart Matching" },
     { id: "dashboard", label: "Dashboard" },
+    ...(publicDemoMode ? [{ id: "volunteers", label: "Volunteers" }, { id: "coordination", label: "AI Coordination" }] : []),
     { id: "about", label: "About" },
   ];
 
@@ -291,7 +297,7 @@ export default function App() {
       </header>
 
       <main className="main-content">
-        {cloudMode && page !== "about" && (
+        {cloudMode && !["about","volunteers","coordination"].includes(page) && (
           <section className="section" style={{ paddingTop: "16px", paddingBottom: "16px" }}>
             <span className="small-tag">{publicDemoMode ? "AWS shared public demo · no login needed · all records are visible to visitors" : "Private AWS demo · fictional data only"}</span>
             {cloudStatus === "loading" && <p role="status">Connecting to AWS…</p>}
@@ -307,6 +313,8 @@ export default function App() {
           </section>
         )}
         {page === "about" && <About navigate={navigate} />}
+        {publicDemoMode && page === "volunteers" && <Volunteers navigate={navigate} />}
+        {publicDemoMode && page === "coordination" && <Coordination navigate={navigate} />}
         {page === "home" && cloudStatus !== "ready" && <Home navigate={navigate} showStats={false} />}
         {cloudStatus === "ready" && <>
         {page === "home" && (

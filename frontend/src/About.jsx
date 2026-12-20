@@ -1,17 +1,19 @@
 import { projectTeam } from "./team.js";
+import { publicDemoMode } from "./publicDemo.js";
 
 const workflow = [
   ["Register a donation", "Donors enter available winter essentials, quantities and location."],
   ["Describe a need", "NGOs and shelters record shortages, urgency and the people they support."],
   ["Match resources", "The matching engine ranks eligible requests based on urgency, shortage and current city-level weather."],
   ["Understand impact", "The dashboard summarizes registered items and needs; recommendations help plan distribution."],
+  ...(publicDemoMode ? [["Coordinate volunteers", "The rule-based Supply, Needs & Weather, Volunteer and Supervisor agents automatically select valid assignments."], ["Recognize activities", "When a shared demo task is marked completed, a sample participation certificate becomes downloadable."]] : []),
 ];
 
 const services = [
   ["AWS Amplify Hosting", "Hosts the React web application securely over HTTPS."],
   ["Amazon API Gateway", "Receives requests from the web application."],
-  ["AWS Lambda", "Validates records and runs the matching algorithm."],
-  ["Amazon DynamoDB", "Stores donation and request records in the AWS cloud."],
+  ["AWS Lambda", "Validates records, runs matching and orchestrates four specialized rule-based coordination agents."],
+  ["Amazon DynamoDB", "Stores donation, request, volunteer and simulated assignment records in the AWS cloud."],
   ["Amazon CloudWatch", "Monitors application operations and errors."],
   ["Open-Meteo", "Supplies current city-level weather data to inform prioritization."],
 ];
@@ -105,7 +107,7 @@ export default function About({ navigate }) {
         </div>
         <aside className="about-demo-note">
           <h3>Hackathon prototype</h3>
-          <p>WarmConnect demonstrates the proposed relief coordination workflow using a shared public board of fictional records. Recommendations do not reserve, transport or guarantee distribution of donations. Donor and organization labels are generated automatically. No real personal details are needed.</p>
+          <p>WarmConnect demonstrates the proposed relief coordination workflow using a shared public board of fictional records. Recommendations do not reserve, transport or guarantee distribution of donations. Donor and organization labels are generated automatically. No real personal details are needed. The coordination system uses deterministic rules, not a generative AI model. Sample certificates are demonstration-only and not verified service credentials.</p>
         </aside>
       </section>
     </>
